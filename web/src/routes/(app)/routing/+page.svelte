@@ -494,22 +494,7 @@
           label: model.model_id
         }))}
         <div class="space-y-2 rounded-lg border bg-muted/30 p-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <StatusBadge tone={target.role === 'fallback' ? 'warning' : 'primary'}>
-              {labelOf(targetRoleItems, target.role)}
-            </StatusBadge>
-            <Button
-              variant="ghost"
-              size="xs"
-              class="text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onclick={() => removeTarget(index)}
-              aria-label={t('routing.target.deleteAria')}
-            >
-              <Trash2Icon />
-            </Button>
-          </div>
-
-          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-[110px_1fr_1.3fr_90px]">
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-[110px_1fr_1.3fr_90px_32px]">
             <div class="grid gap-1">
               <Label for={`t-role-${index}`} class="text-[10px] text-muted-foreground"
                 >{t('routing.target.role')}</Label
@@ -575,6 +560,17 @@
                 >{t('routing.target.weight')}</Label
               >
               <Input id={`t-weight-${index}`} type="number" min="1" bind:value={target.weight} />
+            </div>
+            <div class="flex items-end justify-end">
+              <Button
+                variant="ghost"
+                size="xs"
+                class="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onclick={() => removeTarget(index)}
+                aria-label={t('routing.target.deleteAria')}
+              >
+                <Trash2Icon />
+              </Button>
             </div>
           </div>
 
