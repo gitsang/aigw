@@ -59,24 +59,13 @@ func (h *Handler) Routes(r chi.Router) {
 				r.Delete("/models/{modelID}", h.deleteProviderModel)
 			})
 		})
-		r.Route("/virtual-models", func(r chi.Router) {
-			r.Get("/", h.listVirtualModels)
-			r.Post("/", h.createVirtualModel)
+		r.Route("/routings", func(r chi.Router) {
+			r.Get("/", h.listRoutings)
+			r.Post("/", h.createRouting)
 			r.Route("/{id}", func(r chi.Router) {
-				r.Get("/", h.getVirtualModel)
-				r.Put("/", h.updateVirtualModel)
-				r.Delete("/", h.deleteVirtualModel)
-			})
-		})
-		// Legacy alias: the resource used to be exposed as /api/admin/routes.
-		// Kept so existing scripts keep working; the console uses the new path.
-		r.Route("/routes", func(r chi.Router) {
-			r.Get("/", h.listVirtualModels)
-			r.Post("/", h.createVirtualModel)
-			r.Route("/{id}", func(r chi.Router) {
-				r.Get("/", h.getVirtualModel)
-				r.Put("/", h.updateVirtualModel)
-				r.Delete("/", h.deleteVirtualModel)
+				r.Get("/", h.getRouting)
+				r.Put("/", h.updateRouting)
+				r.Delete("/", h.deleteRouting)
 			})
 		})
 		r.Route("/keys", func(r chi.Router) {
@@ -212,8 +201,8 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) listVirtualModels(w http.ResponseWriter, r *http.Request) {
-	items, err := h.store.ListVirtualModels(r.Context())
+func (h *Handler) listRoutings(w http.ResponseWriter, r *http.Request) {
+	items, err := h.store.ListRoutings(r.Context())
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -221,8 +210,8 @@ func (h *Handler) listVirtualModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
-func (h *Handler) getVirtualModel(w http.ResponseWriter, r *http.Request) {
-	item, err := h.store.GetVirtualModel(r.Context(), chi.URLParam(r, "id"))
+func (h *Handler) getRouting(w http.ResponseWriter, r *http.Request) {
+	item, err := h.store.GetRouting(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -230,20 +219,28 @@ func (h *Handler) getVirtualModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item)
 }
 
-func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
-	var in store.VirtualModelInput
+// validateRoutingInput rejects routings that could never serve a request. The
+// CEL expression itself is validated by the store (ErrInvalid → 400).
+func validateRoutingInput(in store.RoutingInput) string {
+	if strings.TrimSpace(in.Name) == "" {
+		return "name is required"
+	}
+	if len(in.Targets) == 0 {
+		return "at least one target is required"
+	}
+	return ""
+}
+
+func (h *Handler) createRouting(w http.ResponseWriter, r *http.Request) {
+	var in store.RoutingInput
 	if !decode(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.VirtualModel) == "" {
-		writeError(w, http.StatusBadRequest, "name and virtual_model are required")
+	if msg := validateRoutingInput(in); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
-	if len(in.Targets) == 0 {
-		writeError(w, http.StatusBadRequest, "at least one target is required")
-		return
-	}
-	item, err := h.store.CreateVirtualModel(r.Context(), in)
+	item, err := h.store.CreateRouting(r.Context(), in)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -251,20 +248,16 @@ func (h *Handler) createVirtualModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, item)
 }
 
-func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
-	var in store.VirtualModelInput
+func (h *Handler) updateRouting(w http.ResponseWriter, r *http.Request) {
+	var in store.RoutingInput
 	if !decode(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.VirtualModel) == "" {
-		writeError(w, http.StatusBadRequest, "name and virtual_model are required")
+	if msg := validateRoutingInput(in); msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
-	if len(in.Targets) == 0 {
-		writeError(w, http.StatusBadRequest, "at least one target is required")
-		return
-	}
-	item, err := h.store.UpdateVirtualModel(r.Context(), chi.URLParam(r, "id"), in)
+	item, err := h.store.UpdateRouting(r.Context(), chi.URLParam(r, "id"), in)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -272,8 +265,8 @@ func (h *Handler) updateVirtualModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item)
 }
 
-func (h *Handler) deleteVirtualModel(w http.ResponseWriter, r *http.Request) {
-	if err := h.store.DeleteVirtualModel(r.Context(), chi.URLParam(r, "id")); err != nil {
+func (h *Handler) deleteRouting(w http.ResponseWriter, r *http.Request) {
+	if err := h.store.DeleteRouting(r.Context(), chi.URLParam(r, "id")); err != nil {
 		h.fail(w, err)
 		return
 	}

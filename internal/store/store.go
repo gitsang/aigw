@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gitsang/aigw/internal/crypto"
+	"github.com/gitsang/aigw/internal/rules"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -105,24 +106,24 @@ type HealthProbeTarget struct {
 
 // RuntimeTarget is everything needed to perform one upstream request.
 type RuntimeTarget struct {
-	TargetID       string
-	VirtualModelID string
-	Role           string
-	ProviderID     string
-	ProviderName   string
-	BaseURL        string
-	AuthType       string
-	APIKey         string
-	Headers        map[string]string
-	TimeoutMS      int
-	UpstreamModel  string
-	APIType        string
-	Endpoint       string
-	Weight         int
-	Priority       int
-	Cost           ModelCost
-	Proxy          ProxySettings
-	Retry          RetryPolicy
+	TargetID      string
+	RoutingID     string
+	Role          string
+	ProviderID    string
+	ProviderName  string
+	BaseURL       string
+	AuthType      string
+	APIKey        string
+	Headers       map[string]string
+	TimeoutMS     int
+	UpstreamModel string
+	APIType       string
+	Endpoint      string
+	Weight        int
+	Priority      int
+	Cost          ModelCost
+	Proxy         ProxySettings
+	Retry         RetryPolicy
 }
 
 func New(ctx context.Context, databaseURL string, maxConns, minConns int32, secretCipher *crypto.Cipher) (*Store, error) {
@@ -459,20 +460,19 @@ func normalizeProxyType(v string) string {
 	}
 }
 
-// ----------------------------------------------------------- virtual models
+// ---------------------------------------------------------------- routings
 
-func (s *Store) ListVirtualModels(ctx context.Context) ([]VirtualModel, error) {
+func (s *Store) ListRoutings(ctx context.Context) ([]Routing, error) {
 	rows, err := s.pool.Query(ctx, `
-SELECT id, name, virtual_model, enabled, retry_count, retry_policy,
-       fallback_policy, retry_delay_ms, max_backoff_ms, created_at, updated_at
-FROM virtual_models ORDER BY created_at ASC`)
+SELECT id, name, description, rules, enabled, created_at, updated_at
+FROM routings ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]VirtualModel, 0)
+	out := make([]Routing, 0)
 	for rows.Next() {
-		r, err := scanVirtualModel(rows)
+		r, err := scanRouting(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -485,19 +485,17 @@ FROM virtual_models ORDER BY created_at ASC`)
 	return out, rows.Err()
 }
 
-func scanVirtualModel(row rowScanner) (VirtualModel, error) {
-	var r VirtualModel
-	err := row.Scan(&r.ID, &r.Name, &r.VirtualModel, &r.Enabled, &r.RetryCount,
-		&r.RetryPolicy, &r.FallbackPolicy, &r.RetryDelayMS, &r.MaxBackoffMS, &r.CreatedAt, &r.UpdatedAt)
+func scanRouting(row rowScanner) (Routing, error) {
+	var r Routing
+	err := row.Scan(&r.ID, &r.Name, &r.Description, &r.Rules, &r.Enabled, &r.CreatedAt, &r.UpdatedAt)
 	return r, err
 }
 
-func (s *Store) GetVirtualModel(ctx context.Context, id string) (VirtualModel, error) {
+func (s *Store) GetRouting(ctx context.Context, id string) (Routing, error) {
 	row := s.pool.QueryRow(ctx, `
-SELECT id, name, virtual_model, enabled, retry_count, retry_policy,
-       fallback_policy, retry_delay_ms, max_backoff_ms, created_at, updated_at
-FROM virtual_models WHERE id=$1`, id)
-	r, err := scanVirtualModel(row)
+SELECT id, name, description, rules, enabled, created_at, updated_at
+FROM routings WHERE id=$1`, id)
+	r, err := scanRouting(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -508,41 +506,24 @@ FROM virtual_models WHERE id=$1`, id)
 	return r, err
 }
 
-func (s *Store) GetVirtualModelByModel(ctx context.Context, model string) (VirtualModel, error) {
-	row := s.pool.QueryRow(ctx, `
-SELECT id, name, virtual_model, enabled, retry_count, retry_policy,
-       fallback_policy, retry_delay_ms, max_backoff_ms, created_at, updated_at
-FROM virtual_models WHERE virtual_model=$1 AND enabled=TRUE`, model)
-	r, err := scanVirtualModel(row)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return r, ErrNotFound
-	}
-	if err != nil {
-		return r, err
-	}
-	r.Targets, err = s.loadTargets(ctx, r.ID)
-	return r, err
-}
-
-func (s *Store) loadTargets(ctx context.Context, virtualModelID string) ([]VirtualModelTarget, error) {
+func (s *Store) loadTargets(ctx context.Context, routingID string) ([]RoutingTarget, error) {
 	rows, err := s.pool.Query(ctx, `
-SELECT t.id, t.virtual_model_id, t.role, t.provider_id, p.name, p.base_url,
+SELECT t.id, t.routing_id, t.role, t.provider_id, p.name, p.base_url,
        COALESCE(t.provider_model_id::text,''), COALESCE(pm.model_id,''), t.upstream_model,
        t.weight, t.priority, t.enabled,
-       COALESCE(pm.api_schema,'{}'::jsonb), p.api_schema,
        COALESCE(h.healthy, TRUE), h.checked_at, COALESCE(h.latency_ms,0),
        COALESCE(h.status_code,0), COALESCE(h.error,'')
-FROM virtual_model_targets t
+FROM routing_targets t
 JOIN providers p ON p.id=t.provider_id
 LEFT JOIN provider_models pm ON pm.id=t.provider_model_id
 LEFT JOIN target_health h ON h.target_id=t.id
-WHERE t.virtual_model_id=$1
-ORDER BY t.role DESC, t.priority DESC, t.created_at ASC`, virtualModelID)
+WHERE t.routing_id=$1
+ORDER BY t.created_at ASC`, routingID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]VirtualModelTarget, 0)
+	out := make([]RoutingTarget, 0)
 	for rows.Next() {
 		t, err := scanTarget(rows)
 		if err != nil {
@@ -553,84 +534,95 @@ ORDER BY t.role DESC, t.priority DESC, t.created_at ASC`, virtualModelID)
 	return out, rows.Err()
 }
 
-func scanTarget(row rowScanner) (VirtualModelTarget, error) {
-	var t VirtualModelTarget
+func scanTarget(row rowScanner) (RoutingTarget, error) {
+	var t RoutingTarget
 	h := TargetHealth{}
-	var modelSchema, providerSchema []byte
-	err := row.Scan(&t.ID, &t.VirtualModelID, &t.Role, &t.ProviderID, &t.ProviderName, &t.ProviderBaseURL,
+	err := row.Scan(&t.ID, &t.RoutingID, &t.Role, &t.ProviderID, &t.ProviderName, &t.ProviderBaseURL,
 		&t.ProviderModelID, &t.UpstreamModel, &t.UpstreamModel,
-		&t.Weight, &t.Priority, &t.Enabled, &modelSchema, &providerSchema,
+		&t.Weight, &t.Priority, &t.Enabled,
 		&h.Healthy, &h.CheckedAt, &h.LatencyMS, &h.StatusCode, &h.Error)
 	if err != nil {
 		return t, err
 	}
-	// Report the effective schema so the console previews exactly what the
-	// gateway resolves at request time.
-	t.APISchema = ResolveAPISchema(decodeAPISchema(modelSchema), decodeAPISchema(providerSchema))
 	t.Health = &h
 	return t, nil
 }
 
-func (s *Store) CreateVirtualModel(ctx context.Context, in VirtualModelInput) (VirtualModel, error) {
+// normalizeRoutingInput trims the text fields and rejects a missing name or an
+// invalid CEL expression before anything is written.
+func normalizeRoutingInput(in RoutingInput) (RoutingInput, error) {
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		return in, fmt.Errorf("%w: name is required", ErrInvalid)
+	}
+	in.Description = strings.TrimSpace(in.Description)
+	in.Rules = strings.TrimSpace(in.Rules)
+	if err := rules.Validate(in.Rules); err != nil {
+		return in, fmt.Errorf("%w: %s", ErrInvalid, err)
+	}
+	return in, nil
+}
+
+func (s *Store) CreateRouting(ctx context.Context, in RoutingInput) (Routing, error) {
+	in, err := normalizeRoutingInput(in)
+	if err != nil {
+		return Routing{}, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return VirtualModel{}, err
+		return Routing{}, err
 	}
 	defer tx.Rollback(ctx)
 	var id string
 	err = tx.QueryRow(ctx, `
-INSERT INTO virtual_models (name, virtual_model, enabled, retry_count,
-retry_policy, fallback_policy, retry_delay_ms, max_backoff_ms)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-		in.Name, in.VirtualModel, boolOr(in.Enabled, true),
-		normalizeProviderRetryCount(in.RetryCount), normalizeRetryPolicy(in.RetryPolicy),
-		normalizeFallbackPolicy(in.FallbackPolicy), normalizeDelay(in.RetryDelayMS, 250),
-		normalizeDelay(in.MaxBackoffMS, 5000)).Scan(&id)
+INSERT INTO routings (name, description, rules, enabled)
+VALUES ($1,$2,$3,$4) RETURNING id`,
+		in.Name, in.Description, in.Rules, boolOr(in.Enabled, true)).Scan(&id)
 	if err != nil {
-		return VirtualModel{}, err
+		return Routing{}, mapConstraintErr(err, "routing name")
 	}
 	if err := insertTargets(ctx, tx, id, in.Targets); err != nil {
-		return VirtualModel{}, err
+		return Routing{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return VirtualModel{}, err
+		return Routing{}, err
 	}
-	return s.GetVirtualModel(ctx, id)
+	return s.GetRouting(ctx, id)
 }
 
-func (s *Store) UpdateVirtualModel(ctx context.Context, id string, in VirtualModelInput) (VirtualModel, error) {
+func (s *Store) UpdateRouting(ctx context.Context, id string, in RoutingInput) (Routing, error) {
+	in, err := normalizeRoutingInput(in)
+	if err != nil {
+		return Routing{}, err
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return VirtualModel{}, err
+		return Routing{}, err
 	}
 	defer tx.Rollback(ctx)
 	cmd, err := tx.Exec(ctx, `
-UPDATE virtual_models SET name=$2, virtual_model=$3, enabled=$4,
-retry_count=$5, retry_policy=$6, fallback_policy=$7, retry_delay_ms=$8, max_backoff_ms=$9
+UPDATE routings SET name=$2, description=$3, rules=$4, enabled=$5
 WHERE id=$1`,
-		id, in.Name, in.VirtualModel, boolOr(in.Enabled, true),
-		normalizeProviderRetryCount(in.RetryCount), normalizeRetryPolicy(in.RetryPolicy),
-		normalizeFallbackPolicy(in.FallbackPolicy), normalizeDelay(in.RetryDelayMS, 250),
-		normalizeDelay(in.MaxBackoffMS, 5000))
+		id, in.Name, in.Description, in.Rules, boolOr(in.Enabled, true))
 	if err != nil {
-		return VirtualModel{}, err
+		return Routing{}, mapConstraintErr(err, "routing name")
 	}
 	if cmd.RowsAffected() == 0 {
-		return VirtualModel{}, ErrNotFound
+		return Routing{}, ErrNotFound
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM virtual_model_targets WHERE virtual_model_id=$1`, id); err != nil {
-		return VirtualModel{}, err
+	if _, err := tx.Exec(ctx, `DELETE FROM routing_targets WHERE routing_id=$1`, id); err != nil {
+		return Routing{}, err
 	}
 	if err := insertTargets(ctx, tx, id, in.Targets); err != nil {
-		return VirtualModel{}, err
+		return Routing{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return VirtualModel{}, err
+		return Routing{}, err
 	}
-	return s.GetVirtualModel(ctx, id)
+	return s.GetRouting(ctx, id)
 }
 
-func insertTargets(ctx context.Context, tx pgx.Tx, virtualModelID string, targets []VirtualModelTargetInput) error {
+func insertTargets(ctx context.Context, tx pgx.Tx, routingID string, targets []RoutingTargetInput) error {
 	for _, t := range targets {
 		role := RoleLB
 		if t.Role == RoleFallback {
@@ -657,10 +649,10 @@ SELECT provider_id::text, model_id FROM provider_models WHERE id=$1`,
 			weight = 100
 		}
 		if _, err := tx.Exec(ctx, `
-INSERT INTO virtual_model_targets (virtual_model_id, role, provider_id, provider_model_id, upstream_model,
+INSERT INTO routing_targets (routing_id, role, provider_id, provider_model_id, upstream_model,
 weight, priority, enabled)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			virtualModelID, role, t.ProviderID, modelID, upstreamModel, weight, t.Priority,
+			routingID, role, t.ProviderID, modelID, upstreamModel, weight, t.Priority,
 			boolOr(t.Enabled, true)); err != nil {
 			return err
 		}
@@ -668,8 +660,8 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 	return nil
 }
 
-func (s *Store) DeleteVirtualModel(ctx context.Context, id string) error {
-	cmd, err := s.pool.Exec(ctx, `DELETE FROM virtual_models WHERE id=$1`, id)
+func (s *Store) DeleteRouting(ctx context.Context, id string) error {
+	cmd, err := s.pool.Exec(ctx, `DELETE FROM routings WHERE id=$1`, id)
 	if err != nil {
 		return err
 	}
@@ -679,37 +671,6 @@ func (s *Store) DeleteVirtualModel(ctx context.Context, id string) error {
 	return nil
 }
 
-func normalizeRetryPolicy(v string) string {
-	if v == "fixed" {
-		return v
-	}
-	return "exponential"
-}
-
-func normalizeFallbackPolicy(v string) string {
-	if v == "retry-first" {
-		return v
-	}
-	return "fallback-first"
-}
-
-func normalizeRetryCount(v int) int {
-	if v < 1 {
-		return 1
-	}
-	if v > 20 {
-		return 20
-	}
-	return v
-}
-
-func normalizeDelay(v, fallback int) int {
-	if v < 0 {
-		return fallback
-	}
-	return v
-}
-
 func (s *Store) ListHealthProbeTargets(ctx context.Context) ([]HealthProbeTarget, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT t.id, p.id, p.name, p.base_url, p.auth_type, p.api_key_ciphertext, p.headers,
@@ -717,7 +678,7 @@ SELECT t.id, p.id, p.name, p.base_url, p.auth_type, p.api_key_ciphertext, p.head
        p.api_schema,
        COALESCE(pm.model_id,''), COALESCE(pm.api_schema,'{}'::jsonb),
        p.proxy_type, p.proxy_url, p.proxy_username, p.proxy_password_ciphertext
-FROM virtual_model_targets t
+FROM routing_targets t
 JOIN providers p ON p.id=t.provider_id
 LEFT JOIN provider_models pm ON pm.id=t.provider_model_id
 WHERE t.enabled=TRUE AND p.enabled=TRUE AND (t.provider_model_id IS NULL OR pm.enabled=TRUE)`)
@@ -872,14 +833,12 @@ func (s *Store) TouchAPIKey(ctx context.Context, id string) {
 func (s *Store) InsertRequestLog(ctx context.Context, l RequestLog) error {
 	_, err := s.pool.Exec(ctx, `
 INSERT INTO request_logs (request_id, api_type, model, upstream_model, app, api_key_name,
-provider_name, virtual_model_name, status_code, latency_ms, prompt_tokens, completion_tokens,
-total_tokens, cost, stream, attempt_count, fallback_used, fallback_policy, retry_policy,
-error, client_ip)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
+total_tokens, cost, stream, attempt_count, fallback_used, error, client_ip)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		l.RequestID, l.APIType, l.Model, l.UpstreamModel, l.App, l.APIKeyName, l.ProviderName,
-		l.VirtualModelName, l.StatusCode, l.LatencyMS, l.PromptTokens, l.CompletionTokens, l.TotalTokens,
-		l.Cost, l.Stream, l.AttemptCount, l.FallbackUsed, l.FallbackPolicy, l.RetryPolicy,
-		l.Error, l.ClientIP)
+		l.RoutingName, l.StatusCode, l.LatencyMS, l.PromptTokens, l.CompletionTokens, l.TotalTokens,
+		l.Cost, l.Stream, l.AttemptCount, l.FallbackUsed, l.Error, l.ClientIP)
 	return err
 }
 
@@ -931,9 +890,8 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 	args = append(args, f.Limit, f.Offset)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 SELECT id, created_at, request_id, api_type, model, upstream_model, app, api_key_name,
-       provider_name, virtual_model_name, status_code, latency_ms, prompt_tokens, completion_tokens,
-       total_tokens, cost::float8, stream, attempt_count, fallback_used, fallback_policy,
-       retry_policy, error, client_ip
+       provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
+       total_tokens, cost::float8, stream, attempt_count, fallback_used, error, client_ip
 FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 		whereSQL, len(args)-1, len(args)), args...)
 	if err != nil {
@@ -944,9 +902,9 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 	for rows.Next() {
 		var l RequestLog
 		err := rows.Scan(&l.ID, &l.CreatedAt, &l.RequestID, &l.APIType, &l.Model, &l.UpstreamModel,
-			&l.App, &l.APIKeyName, &l.ProviderName, &l.VirtualModelName, &l.StatusCode, &l.LatencyMS,
+			&l.App, &l.APIKeyName, &l.ProviderName, &l.RoutingName, &l.StatusCode, &l.LatencyMS,
 			&l.PromptTokens, &l.CompletionTokens, &l.TotalTokens, &l.Cost, &l.Stream,
-			&l.AttemptCount, &l.FallbackUsed, &l.FallbackPolicy, &l.RetryPolicy, &l.Error, &l.ClientIP)
+			&l.AttemptCount, &l.FallbackUsed, &l.Error, &l.ClientIP)
 		if err != nil {
 			return nil, 0, err
 		}

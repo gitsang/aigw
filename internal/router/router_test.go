@@ -9,18 +9,17 @@ import (
 	"github.com/gitsang/aigw/internal/store"
 )
 
-func target(name, role string, weight int, healthy bool) store.VirtualModelTarget {
-	return store.VirtualModelTarget{
+func target(name, role string, weight int, healthy bool) store.RoutingTarget {
+	return store.RoutingTarget{
 		ID: name, Role: role, ProviderName: name, Weight: weight, Enabled: true,
 		Health: &store.TargetHealth{Healthy: healthy},
 	}
 }
 
-func newVM(policy string, retries int) store.VirtualModel {
-	return store.VirtualModel{
-		VirtualModel: "deepseek-flash", RetryCount: retries, RetryPolicy: "fixed",
-		FallbackPolicy: policy, RetryDelayMS: 0,
-		Targets: []store.VirtualModelTarget{
+func newRouting() store.Routing {
+	return store.Routing{
+		Name: "deepseek-flash-lb",
+		Targets: []store.RoutingTarget{
 			target("provider1", "lb", 50, true),
 			target("provider2", "lb", 50, true),
 			target("provider3", "fallback", 100, true),
@@ -28,66 +27,58 @@ func newVM(policy string, retries int) store.VirtualModel {
 	}
 }
 
-func TestFallbackFirstOrder(t *testing.T) {
+func TestSinglePassLBThenFallback(t *testing.T) {
 	r := NewRunner()
 	r.Rand = rand.New(rand.NewSource(1))
 	var seen []string
-	res := r.Execute(context.Background(), newVM("fallback-first", 3), func(_ context.Context, t store.VirtualModelTarget) AttemptOutcome {
+	res := r.Execute(context.Background(), newRouting(), func(_ context.Context, t store.RoutingTarget) AttemptOutcome {
 		seen = append(seen, t.ProviderName)
 		return AttemptOutcome{Retryable: true, StatusCode: 500}
 	})
-	if len(seen) != 9 {
-		t.Fatalf("expected 9 attempts, got %d: %v", len(seen), seen)
+	// One pass only: each target is tried exactly once, no retry cycles.
+	if len(seen) != 3 {
+		t.Fatalf("expected 3 attempts, got %d: %v", len(seen), seen)
 	}
-	if !res.FallbackUsed || len(res.Attempts) != 9 {
+	if !res.FallbackUsed || len(res.Attempts) != 3 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
-	// each cycle must contain provider1, provider2 and provider3
-	for cycle := 0; cycle < 3; cycle++ {
-		chunk := seen[cycle*3 : cycle*3+3]
-		set := map[string]bool{}
-		for _, name := range chunk {
-			set[name] = true
-		}
-		if !set["provider1"] || !set["provider2"] || !set["provider3"] {
-			t.Fatalf("cycle %d incomplete: %v", cycle, chunk)
-		}
+	set := map[string]bool{}
+	for _, name := range seen[:2] {
+		set[name] = true
+	}
+	if !set["provider1"] || !set["provider2"] {
+		t.Fatalf("LB targets must come first: %v", seen)
+	}
+	if seen[2] != "provider3" {
+		t.Fatalf("fallback should be last: %v", seen)
 	}
 }
 
-func TestRetryFirstOrder(t *testing.T) {
+func TestFallbackPriorityOrder(t *testing.T) {
 	r := NewRunner()
-	r.Rand = rand.New(rand.NewSource(1))
+	routing := store.Routing{Targets: []store.RoutingTarget{
+		target("low", "fallback", 100, true),
+		target("high", "fallback", 100, true),
+	}}
+	routing.Targets[0].Priority = 1
+	routing.Targets[1].Priority = 9
 	var seen []string
-	r.Execute(context.Background(), newVM("retry-first", 3), func(_ context.Context, t store.VirtualModelTarget) AttemptOutcome {
+	r.Execute(context.Background(), routing, func(_ context.Context, t store.RoutingTarget) AttemptOutcome {
 		seen = append(seen, t.ProviderName)
 		return AttemptOutcome{Retryable: true, StatusCode: 500}
 	})
-	if len(seen) != 9 {
-		t.Fatalf("expected 9 attempts, got %d: %v", len(seen), seen)
-	}
-	first := seen[0]
-	count := 0
-	for _, name := range seen {
-		if name == first {
-			count++
-		}
-	}
-	if count != 3 {
-		t.Fatalf("expected first route to be retried 3 times, got %v", seen)
-	}
-	if seen[6] != "provider3" || seen[7] != "provider3" || seen[8] != "provider3" {
-		t.Fatalf("fallback should be last: %v", seen)
+	if len(seen) != 2 || seen[0] != "high" || seen[1] != "low" {
+		t.Fatalf("fallbacks must run in priority order: %v", seen)
 	}
 }
 
 func TestAllLBUnhealthyUsesFallbackOnly(t *testing.T) {
 	r := NewRunner()
-	vm := newVM("fallback-first", 2)
-	vm.Targets[0].Health.Healthy = false
-	vm.Targets[1].Health.Healthy = false
+	routing := newRouting()
+	routing.Targets[0].Health.Healthy = false
+	routing.Targets[1].Health.Healthy = false
 	var seen []string
-	res := r.Execute(context.Background(), vm, func(_ context.Context, t store.VirtualModelTarget) AttemptOutcome {
+	res := r.Execute(context.Background(), routing, func(_ context.Context, t store.RoutingTarget) AttemptOutcome {
 		seen = append(seen, t.ProviderName)
 		return AttemptOutcome{Success: true, StatusCode: 200}
 	})
@@ -98,9 +89,8 @@ func TestAllLBUnhealthyUsesFallbackOnly(t *testing.T) {
 
 func TestStopsOnNonRetryable(t *testing.T) {
 	r := NewRunner()
-	vm := newVM("fallback-first", 3)
 	seen := 0
-	res := r.Execute(context.Background(), vm, func(_ context.Context, t store.VirtualModelTarget) AttemptOutcome {
+	res := r.Execute(context.Background(), newRouting(), func(_ context.Context, t store.RoutingTarget) AttemptOutcome {
 		seen++
 		return AttemptOutcome{StatusCode: 400}
 	})
@@ -109,17 +99,37 @@ func TestStopsOnNonRetryable(t *testing.T) {
 	}
 }
 
-func TestBackoffRespectsContext(t *testing.T) {
+func TestSuccessOnFirstTarget(t *testing.T) {
 	r := NewRunner()
-	vm := newVM("fallback-first", 2)
-	vm.RetryDelayMS = 1000
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	r.Execute(ctx, vm, func(_ context.Context, t store.VirtualModelTarget) AttemptOutcome {
-		return AttemptOutcome{Retryable: true, StatusCode: 500}
+	var seen []string
+	res := r.Execute(context.Background(), newRouting(), func(_ context.Context, t store.RoutingTarget) AttemptOutcome {
+		seen = append(seen, t.ProviderName)
+		return AttemptOutcome{Success: true, StatusCode: 200}
 	})
-	if time.Since(start) > 500*time.Millisecond {
-		t.Fatalf("backoff did not respect context")
+	if len(seen) != 1 || res.Err != nil || res.FallbackUsed {
+		t.Fatalf("expected single successful LB attempt: %v %+v", seen, res)
+	}
+}
+
+func TestNoTargets(t *testing.T) {
+	r := NewRunner()
+	res := r.Execute(context.Background(), store.Routing{}, func(_ context.Context, _ store.RoutingTarget) AttemptOutcome {
+		return AttemptOutcome{Success: true}
+	})
+	if res.Err != ErrNoHealthyRoute {
+		t.Fatalf("expected ErrNoHealthyRoute, got %+v", res)
+	}
+}
+
+func TestRespectsContext(t *testing.T) {
+	r := NewRunner()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	res := r.Execute(ctx, newRouting(), func(c context.Context, t store.RoutingTarget) AttemptOutcome {
+		<-c.Done()
+		return AttemptOutcome{Retryable: true, StatusCode: 500, Err: c.Err()}
+	})
+	if res.Err == nil {
+		t.Fatalf("expected context error, got %+v", res)
 	}
 }

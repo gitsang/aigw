@@ -52,7 +52,7 @@ export default {
       model: 'Model',
       protocol: 'Protocol',
       caller: 'Caller',
-      providerAndModel: 'Provider / Virtual Model',
+      providerAndModel: 'Provider / Routing',
       latency: 'Latency',
       tokens: 'Tokens',
       cost: 'Cost',

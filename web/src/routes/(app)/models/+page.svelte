@@ -8,13 +8,11 @@
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import LayersIcon from '@lucide/svelte/icons/layers';
-  import RouteIcon from '@lucide/svelte/icons/route';
   import BoxIcon from '@lucide/svelte/icons/box';
 
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
-  import * as Tabs from '$lib/components/ui/tabs/index.js';
   import * as Empty from '$lib/components/ui/empty/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { Alert, AlertDescription } from '$lib/components/ui/alert/index.js';
@@ -31,22 +29,17 @@
   let loading = $state(true);
   let error = $state('');
   let search = $state('');
-  let kind = $state('all');
 
-  const virtualModelCount = $derived(models.filter((model) => model.kind === 'virtual_model').length);
-  const providerCount = $derived(models.filter((model) => model.kind === 'provider').length);
+  const providerCount = $derived(new Set(models.map((model) => model.provider_id)).size);
   const offlineCount = $derived(models.filter((model) => !model.enabled).length);
 
   const visible = $derived(
     models.filter((model) => {
-      if (kind === 'virtual_model' && model.kind !== 'virtual_model') return false;
-      if (kind === 'provider' && model.kind !== 'provider') return false;
       const q = search.trim().toLowerCase();
       if (!q) return true;
       return [
         model.id,
         model.name,
-        model.virtual_model_name,
         model.provider_name,
         model.provider_slug,
         model.model_id,
@@ -102,16 +95,16 @@
     icon={LayersIcon}
   />
   <StatCard
-    label={t('models.stats.virtual')}
-    value={virtualModelCount}
-    hint={t('models.stats.virtualHint')}
-    icon={RouteIcon}
+    label={t('models.stats.providers')}
+    value={providerCount}
+    hint={t('models.stats.providersHint')}
+    icon={BoxIcon}
   />
   <StatCard
-    label={t('models.stats.provider')}
-    value={providerCount}
-    hint={t('models.stats.providerHint', { count: offlineCount })}
-    icon={BoxIcon}
+    label={t('models.stats.disabled')}
+    value={offlineCount}
+    hint={t('models.stats.disabledHint')}
+    icon={TriangleAlertIcon}
   />
 </div>
 
@@ -125,16 +118,7 @@
 <Card.Root class="gap-0">
   <Card.Header class="border-b">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex flex-wrap items-center gap-2">
-        <Tabs.Root bind:value={kind}>
-          <Tabs.List>
-            <Tabs.Trigger value="all">{t('models.tab.all')}</Tabs.Trigger>
-            <Tabs.Trigger value="virtual_model">{t('models.tab.virtual')}</Tabs.Trigger>
-            <Tabs.Trigger value="provider">{t('models.tab.provider')}</Tabs.Trigger>
-          </Tabs.List>
-        </Tabs.Root>
-        <StatusBadge tone="neutral">{visible.length} / {models.length}</StatusBadge>
-      </div>
+      <StatusBadge tone="neutral">{visible.length} / {models.length}</StatusBadge>
       <div class="w-full sm:w-64">
         <InputGroup.Root>
           <InputGroup.Addon><SearchIcon /></InputGroup.Addon>
@@ -189,7 +173,7 @@
             </Table.Cell>
           </Table.Row>
         {:else}
-          {#each visible as model (model.kind + ':' + model.id)}
+          {#each visible as model (model.id)}
             <Table.Row>
               <Table.Cell class="max-w-[320px]">
                 <div class="truncate font-mono text-[11.5px] font-medium">{model.id}</div>
@@ -198,31 +182,17 @@
                 {/if}
               </Table.Cell>
               <Table.Cell>
-                <div class="flex flex-wrap items-center gap-1">
-                  {#if model.kind === 'virtual_model'}
-                    <StatusBadge tone="violet">{t('models.source.virtual')}</StatusBadge>
-                  {:else}
-                    <StatusBadge tone="info">{t('models.source.provider')}</StatusBadge>
-                    <span class="text-[10px] text-muted-foreground">
-                      {model.source === 'discovered'
-                        ? t('models.source.discovered')
-                        : t('models.source.manual')}
-                    </span>
-                  {/if}
-                </div>
+                <StatusBadge tone="info">
+                  {model.source === 'discovered'
+                    ? t('models.source.discovered')
+                    : t('models.source.manual')}
+                </StatusBadge>
               </Table.Cell>
               <Table.Cell class="max-w-[220px]">
-                {#if model.kind === 'virtual_model'}
-                  <div class="truncate text-[11px]">{model.virtual_model_name || model.id}</div>
-                  <div class="text-[10px] text-muted-foreground">
-                    {t('models.targets', { count: model.target_count })}
-                  </div>
-                {:else}
-                  <div class="truncate text-[11px]">{model.provider_name}</div>
-                  <div class="truncate font-mono text-[10px] text-muted-foreground">
-                    {model.provider_slug || model.provider_name}
-                  </div>
-                {/if}
+                <div class="truncate text-[11px]">{model.provider_name}</div>
+                <div class="truncate font-mono text-[10px] text-muted-foreground">
+                  {model.provider_slug || model.provider_name}
+                </div>
               </Table.Cell>
               <Table.Cell>
                 <div class="flex flex-wrap gap-1">
@@ -232,12 +202,10 @@
                 </div>
               </Table.Cell>
               <Table.Cell class="whitespace-nowrap text-right font-mono text-[11px] tabular-nums">
-                {model.kind === 'provider' && model.context_window
-                  ? formatTokenBudget(model.context_window)
-                  : '—'}
+                {model.context_window ? formatTokenBudget(model.context_window) : '—'}
               </Table.Cell>
               <Table.Cell class="whitespace-nowrap text-right">
-                {#if model.kind === 'provider' && priceText(model)}
+                {#if priceText(model)}
                   <div class="font-mono text-[11px] tabular-nums">
                     {model.cost.currency} {priceText(model)}
                   </div>
@@ -255,7 +223,7 @@
               <Table.Cell>
                 {#if model.enabled}
                   <StatusBadge tone="success" dot>{t('models.status.available')}</StatusBadge>
-                {:else if model.kind === 'provider' && !model.provider_enabled}
+                {:else if !model.provider_enabled}
                   <StatusBadge tone="neutral">{t('models.status.providerDisabled')}</StatusBadge>
                 {:else}
                   <StatusBadge tone="neutral">{t('models.status.disabled')}</StatusBadge>

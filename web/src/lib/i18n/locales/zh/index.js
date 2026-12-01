@@ -13,7 +13,7 @@ import providers from './providers.js';
 import models from './models.js';
 import logs from './logs.js';
 import keys from './keys.js';
-import virtualModels from './virtualModels.js';
+import routing from './routing.js';
 
 export default {
   common,
@@ -25,5 +25,5 @@ export default {
   models,
   logs,
   keys,
-  virtualModels
+  routing
 };

@@ -3,19 +3,14 @@ export default {
   title: '模型目录 · aigw',
   heading: '模型目录',
   description:
-    '网关可用的全部模型：Virtual Model 页创建的虚拟模型，以及 Provider 提供的模型（对外 ID 为 provider/model）。此页是只读目录，创建与编辑请到 Virtual Model 或 Model Provider。',
+    '网关可用的全部 Provider 模型（对外 ID 为 provider/model）。此页是只读目录，创建与编辑请到 Model Provider；请求如何命中这些模型由 Routing 决定。',
   stats: {
     all: '全部模型',
-    allHint: '虚拟模型 + Provider 模型',
-    virtual: '虚拟模型',
-    virtualHint: '客户端请求时可用的模型名',
-    provider: 'Provider 模型',
-    providerHint: '{count} 个不可用'
-  },
-  tab: {
-    all: '全部',
-    virtual: '虚拟模型',
-    provider: 'Provider 模型'
+    allHint: '目录中的 Provider 模型',
+    providers: 'Provider 数',
+    providersHint: '拥有模型的去重 Provider',
+    disabled: '停用模型',
+    disabledHint: '暂不参与路由的模型'
   },
   searchPlaceholder: '搜索模型 ID / 名称 / Provider',
   column: {
@@ -29,12 +24,9 @@ export default {
     createdAt: '创建时间'
   },
   source: {
-    virtual: '虚拟模型',
-    provider: 'Provider',
     discovered: '自动同步',
     manual: '手动'
   },
-  targets: '{count} 个 target',
   tiers: '含 {count} 个阶梯',
   priceHint: '输入 / 输出',
   status: {
@@ -44,10 +36,9 @@ export default {
   },
   empty: {
     noMatchTitle: '没有匹配的模型',
-    noMatchDescription: '调整搜索词或来源筛选后重试。',
+    noMatchDescription: '调整搜索词后重试。',
     noneTitle: '还没有可用模型',
-    noneDescription:
-      '先在 Model Provider 添加 Provider 与模型，或到 Virtual Model 页创建虚拟模型。'
+    noneDescription: '先在 Model Provider 添加 Provider 与模型。'
   },
   form: {
     modelId: '模型 ID',

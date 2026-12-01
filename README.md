@@ -1,8 +1,9 @@
 # aigw
 
 AI Gateway — one unified API entrypoint for LLM traffic, with translation between
-OpenAI-compatible and Anthropic-compatible APIs, weighted model routing, health
-checks, retries/fallbacks, and a SvelteKit management console.
+OpenAI-compatible, Anthropic-compatible and Google Gemini APIs, CEL-based request
+routing, weighted load balancing, health checks, provider-level retries, and a
+SvelteKit management console.
 
 > Status: working implementation, covered by unit tests and an end-to-end smoke test
 > against mock providers and PostgreSQL 18.
@@ -21,27 +22,34 @@ checks, retries/fallbacks, and a SvelteKit management console.
     a provider-neutral IR. An inbound protocol the upstream speaks is forwarded
     untouched; otherwise the gateway falls back to `chat.completions`, `responses`,
     `messages`, then `interactions`.
-- **Model routing**
-  - Virtual model names map to a configurable set of targets (edited on the
-    console's **Virtual Model** page).
-  - Weighted LB across healthy targets (smooth exponential-race weighted shuffle).
-  - Explicit `fallback` targets used when all LB targets are unhealthy/failing.
-  - Retry policies: `fixed` and `exponential` backoff.
-  - Fallback strategies: `fallback-first` and `retry-first`.
-- **Model catalog** — one page listing every model the gateway can serve:
-  - Virtual models (served under their `virtual_model` name).
-  - Provider models, exposed as `{providerId}/{modelId}` (provider slug, falling
-    back to the provider name) with `{providerName}/{modelName}` as display name.
+- **Routing** (CEL rules)
+  - Each routing has `enabled`, `name`, `description`, `rules` and `targets`
+    (edited on the console's **Routing** page).
+  - `rules` is a [CEL](https://cel.dev) expression over three string variables:
+    `provider`, `model` and `api_schema`. The requested model is split at the
+    first `/` into provider and model id; `api_schema` is the inbound protocol
+    (`chat.completions`, `responses`, `messages`, `interactions`). An empty
+    expression matches every request.
+  - Routings are evaluated in creation order; the first match wins and its
+    targets serve the request.
+  - Two target roles only: weighted **LB** across healthy targets (smooth
+    exponential-race weighted shuffle) and ordered **fallback** targets used
+    when the LB targets are unhealthy/failing. One pass, no routing-level
+    retry — retries are configured per provider (`exponential` or `linear`
+    backoff).
+- **Model catalog** — one flat page listing the provider models the gateway can
+  serve, exposed as `{providerId}/{modelId}` (provider slug, falling back to the
+  provider name) with `{providerName}/{modelName}` as display name.
   - Model ids are joined verbatim: a provider model literally named
     `deepseek/deepseek-flash` under provider `yllm` is exposed as
     `yllm/deepseek/deepseek-flash`.
 - **Auto model matching** (opt-in, Settings page)
-  - When a request model has no virtual model, the gateway can fall back to the
-    first provider model whose public id *contains* the requested name. A request
+  - When no routing rule matches, the gateway can fall back to the first
+    provider model whose public id *contains* the requested name. A request
     for `deepseek/deepseek-flash` therefore resolves to
     `yllm/deepseek/deepseek-flash` when only `yllm` is configured.
   - The matched model keeps its provider-level protocol, path, retry and proxy
-    settings; the request log records `auto-match` in `virtual_model_name`.
+    settings; the request log records `auto-match` in `routing_name`.
 - **Health checks**
   - Background prober runs every minute (`health.interval`), probe timeout and
     concurrency are configurable.
@@ -58,15 +66,15 @@ checks, retries/fallbacks, and a SvelteKit management console.
   row stores computed cost based on the model actually used.
 - **Observability**
   - Full request log: time, entry protocol, model, upstream model, app, API key name,
-    provider, virtual model, status, latency, prompt/completion/total tokens, cost,
-    stream flag, attempt count, fallback used, retry/fallback policy, error, client IP.
+    provider, routing name, status, latency, prompt/completion/total tokens, cost,
+    stream flag, attempt count, fallback used, error, client IP.
   - Dashboard: request counts, success rate, avg/P95 latency, token totals, cost,
     model distribution, per-hour request series, app breakdown.
 - **SvelteKit management console**, built on
   [shadcn-svelte](https://www.shadcn-svelte.com) (Tailwind CSS v4) with pages for:
-  - Models (virtual model + provider model catalog, read-only)
+  - Models (provider model catalog, read-only)
   - Model Provider
-  - Virtual Model
+  - Routing
   - API Keys
   - Logs & statistics
   - Settings (auto model matching)
@@ -85,7 +93,8 @@ internal/
   config/             YAML + env config
   crypto/             AES-256-GCM secret encryption
   health/             periodic upstream health prober
-  router/             weighted LB and retry/fallback policies
+  router/             weighted LB and ordered fallback execution
+  rules/              CEL compilation/evaluation of routing rules
   server/             chi router, middleware, static frontend serving
   store/              pgx pool, schema, queries
   translate/          Chat Completions ⇄ Responses ⇄ Messages ⇄ Interactions IR + SSE conversion
@@ -97,9 +106,12 @@ web/                  SvelteKit frontend
 Request flow:
 
 ```
-client → API key auth → protocol parse (IR) → virtual model lookup
-       → weighted healthy LB / fallback with retry & backoff
-       → upstream protocol build → upstream call
+client → API key auth → protocol parse (IR)
+       → split model into provider / model-id (first "/")
+       → CEL routing rules match (first match wins) → else auto model match
+       → weighted healthy LB, then ordered fallbacks (one pass)
+       → protocol resolution (inbound first, else fixed fallback order)
+       → upstream call with provider-level retry
        → response or SSE translation → client
        → async usage/cost/attempt logging → PostgreSQL
 ```
@@ -115,7 +127,8 @@ docker compose -f compose.yml up -d --build
 ```
 
 Open <http://localhost:8080>, log in with `AIGW_ADMIN_TOKEN` (default `change-me`),
-then add a provider, a virtual model and an API key.
+then add a provider, its models, and an API key. Add a routing rule when you
+want load balancing, fallbacks or model-name rewriting.
 
 ### Local development
 
@@ -197,12 +210,12 @@ curl http://localhost:8080/v1beta/interactions \
 Streaming (`"stream": true`) is supported for all four entrypoints, including
 cross-protocol streaming conversion.
 
-## Provider configuration → models → virtual models
+## Provider configuration → models → routing
 
 An **upstream protocol** is one of `chat.completions`, `responses`, `messages` or
 `interactions` — the request/response schema an upstream speaks. Protocols are
 configured as a single `api_schema` document, **per provider and per model**, never
-per target and never per virtual model:
+per target and never per routing rule:
 
 ```json
 "api_schema": {
@@ -226,15 +239,22 @@ per target and never per virtual model:
    provider's OpenAI-compatible `GET /models` endpoint or added manually. Every model
    may override the provider's `api_schema` (per protocol `enabled` and `endpoint`)
    and carries its own **input/output price per 1M tokens** used for cost accounting.
-3. **Virtual model** — the console's **Virtual Model** page edits a virtual model:
-   a virtual model ID (what clients send as `model`) plus its target set (provider +
-   one of its models, role and weight) and its retry/fallback settings. A virtual
-   model accepts **every** entry protocol; nothing about protocols is configured
-   there. Its `api_schema` in the model catalog is the union of its targets'.
+3. **Routing** — the console's **Routing** page edits routing rules: a name, an
+   optional description, a CEL `rules` expression and a target set (provider +
+   one of its models, role LB/fallback, weight and priority). Routing accepts
+   **every** entry protocol; nothing about protocols is configured there.
 
 Resolution rules for an inbound request:
 
-- A target's effective `api_schema` is resolved as
+- The requested `model` is split at the first `/`: the prefix is the provider
+  (empty when there is no slash), the remainder is the model id. Routing rules
+  are evaluated in creation order against `{provider, model, api_schema}`; the
+  first match serves the request through its targets. With no match and auto
+  model matching enabled, the request goes to the first provider model whose
+  `{providerId}/{modelId}` id contains the requested name (case-insensitive).
+- Protocol conversion is **global**, resolved per target from the destination
+  model/provider — never from the routing rule. A target's effective
+  `api_schema` is resolved as
   `model api_schema > provider api_schema > built-in defaults` for support, and
   per protocol `model endpoint > provider endpoint > built-in default` for the
   path.
@@ -248,11 +268,6 @@ Resolution rules for an inbound request:
   the model/provider `api_schema`.
 - Health probes use the same resolved protocol/endpoint (an empty inbound
   protocol resolves to the first supported protocol in the order above).
-- Auto model matching (Settings page) resolves a request model that has no
-  virtual model to the first provider model whose `{providerId}/{modelId}` id
-  contains the requested name, case-insensitively; the matched model only
-  contributes its provider/model settings and uses the same inbound-protocol-first
-  resolution.
 
 Example: two targets whose upstreams support `chat.completions + responses`
 (provider1) and `responses + messages` (provider2).
@@ -290,28 +305,38 @@ The catalog is downloaded once and cached in memory (`modelsdev.url`,
 `modelsdev.ttl`). Set `modelsdev.url` to an empty string to disable the feature;
 the endpoints then return `503`.
 
-## Virtual model example
+## Routing example
 
-The requested configuration — `deepseek-flash` load-balanced 50/50 over two
-providers' `/v1/chat/completions` with a provider3 fallback — maps to:
+`deepseek-flash` load-balanced 50/50 over two providers with a provider3
+fallback maps to one routing rule:
 
-- Virtual model `deepseek-flash` (`virtual_model: deepseek-flash`)
+- Name: `deepseek-flash-lb`
+- Rules: `model == "deepseek-flash"`
 - LB target A: provider1 → model `deepseek/deepseek-flash`, weight 50
 - LB target B: provider2 → model `deepseek/deepseek-flash`, weight 50
 - Fallback target: provider3 → model `deepseek/deepseek-v4-flash`
 
 Behavior:
 
-- `fallback-first` with `retry_count: 3`: each cycle tries all healthy LBs then the
-  fallback; the whole sequence repeats up to three cycles.
-- `retry-first` with `retry_count: 3`: retries each target three times before moving
-  to the next target, ending with the fallback.
+- Each request tries the healthy LB targets in weighted random order, then the
+  fallback targets in priority order — a single pass. When a target fails, the
+  next one is tried immediately.
+- Retries (count, exponential/linear backoff) are configured **per provider**
+  and apply inside each upstream call.
 - When both LB targets fail health checks they are skipped entirely and every
   request goes directly to the fallback.
 
-The example virtual model can be created through the **Virtual Model** page;
-providers with a health endpoint and pricing for cost calculation live on the
-Model Provider page.
+More rule examples:
+
+```cel
+provider == "openai"                          // any openai/... request
+model.startsWith("gpt")                       // any provider, gpt* models
+api_schema == "messages"                      // Anthropic-entry traffic
+provider == "" && model == "deepseek-flash"   // bare model name only
+```
+
+An empty rules field matches every request — useful as a catch-all routing
+placed after more specific ones (evaluation order is creation order).
 
 ## Google Gemini (Interactions API)
 
@@ -371,7 +396,7 @@ active locale.
 
 Messages live in `web/src/lib/i18n/locales/<locale>/`, one module per feature
 namespace (`common`, `nav`, `auth`, `app`, `settings`, `providers`, `models`,
-`logs`, `keys`, `virtualModels`). English plural forms are opt-in: a dictionary
+`logs`, `keys`, `routing`). English plural forms are opt-in: a dictionary
 may define `<key>_one` / `<key>_other` next to the plain key, which is what
 Chinese uses.
 
@@ -387,7 +412,7 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/api/admin/session` | token check |
-| GET | `/api/admin/models` | list all virtual model and provider models |
+| GET | `/api/admin/models` | list provider models |
 | GET | `/api/admin/settings` | read gateway settings |
 | PUT | `/api/admin/settings` | update gateway settings (auto model match) |
 | GET | `/api/admin/providers` | list providers |
@@ -401,10 +426,10 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | POST | `/api/admin/providers/{id}/models/sync-prices` | preview (`dry_run`) or apply models.dev prices |
 | PUT | `/api/admin/providers/{id}/models/{modelID}` | update model pricing and `api_schema` |
 | DELETE | `/api/admin/providers/{id}/models/{modelID}` | delete model |
-| GET | `/api/admin/virtual-models` | list virtual models |
-| POST | `/api/admin/virtual-models` | create virtual model |
-| PUT | `/api/admin/virtual-models/{id}` | update virtual model |
-| DELETE | `/api/admin/virtual-models/{id}` | delete virtual model |
+| GET | `/api/admin/routings` | list routing rules |
+| POST | `/api/admin/routings` | create routing rule |
+| PUT | `/api/admin/routings/{id}` | update routing rule |
+| DELETE | `/api/admin/routings/{id}` | delete routing rule |
 | GET | `/api/admin/keys` | list API keys |
 | POST | `/api/admin/keys` | create key (returns plaintext once) |
 | PUT | `/api/admin/keys/{id}` | update key |
@@ -414,21 +439,26 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | GET | `/healthz` | liveness |
 | GET | `/readyz` | readiness (checks PostgreSQL) |
 
-## Upgrading from "routing"
+## Upgrading from "virtual models"
 
-The configuration entity used to be called a **routing rule** (`routing_rules` /
-`routing_targets`, `/api/admin/routes`, log field `route_name`, settings key
-`auto_route_match`). It is now a **virtual model** end to end. The migration is
-automatic on startup (`database.migrate: true`) and keeps existing data: the
-tables and columns are renamed in place. Compatibility shims:
+The configuration entity was briefly called a **virtual model**
+(`virtual_models` / `virtual_model_targets`, `/api/admin/virtual-models`, log
+field `virtual_model_name`). It is now a **routing rule** end to end, matched by
+CEL expressions instead of an exact public model name. The migration is
+automatic on startup (`database.migrate: true`) and keeps existing data:
 
-| Legacy | New | Kept for |
+| Legacy | New | How |
 | --- | --- | --- |
-| console URL `/routing` | `/virtual-models` | a 301 redirect |
-| `GET/POST/PUT/DELETE /api/admin/routes` | `/api/admin/virtual-models` | a server-side alias |
+| `virtual_models` / `virtual_model_targets` tables | `routings` / `routing_targets` | renamed in place |
+| `virtual_model` public name column | `rules` CEL expression | backfilled as `model == "<name>"`, then dropped |
+| routing-level retry/fallback policy columns | — | dropped; retries live on the provider |
+| console URL `/virtual-models` | `/routing` | a 301 redirect |
+| `virtual_model_name` log column | `routing_name` | renamed in place, history preserved |
 | `auto_route_match` settings key | `auto_model_match` | read on load (migrated transparently), written back under the new key |
-| `route_name` log column | `virtual_model_name` | renamed in place, history preserved |
 | config block `routing:` | `gateway:` | still parsed when no `gateway` block is present |
+
+The old `/api/admin/virtual-models` and `/api/admin/routes` endpoints are
+removed; use `/api/admin/routings`.
 
 ## Security notes
 
@@ -436,8 +466,8 @@ tables and columns are renamed in place. Compatibility shims:
 - Provider API keys are encrypted at rest; client API keys are stored as hashes.
 - If `security.encryption_key` changes, existing provider secrets can no longer be
   decrypted and must be re-entered.
-- The gateway authenticates callers with either `Authorization: Bearer ...` or
-  `x-api-key: ...`.
+- The gateway authenticates callers with `Authorization: Bearer ...`,
+  `x-api-key: ...` or `x-goog-api-key: ...`.
 
 ## License
 

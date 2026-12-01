@@ -49,7 +49,7 @@ export default {
       model: 'Model',
       protocol: '协议',
       caller: '调用方',
-      providerAndModel: 'Provider / 虚拟模型',
+      providerAndModel: 'Provider / Routing',
       latency: '延迟',
       tokens: 'Tokens',
       cost: '成本',

@@ -423,7 +423,7 @@
               <Table.Cell class="max-w-[150px]">
                 <div class="truncate text-[11px]">{log.provider_name || '—'}</div>
                 <div class="truncate text-[10px] text-muted-foreground">
-                  {log.virtual_model_name || '—'}
+                  {log.routing_name || '—'}
                   {#if log.fallback_used}<span class="text-amber-600 dark:text-amber-400">· {t('logs.table.fallback')}</span>{/if}
                 </div>
               </Table.Cell>

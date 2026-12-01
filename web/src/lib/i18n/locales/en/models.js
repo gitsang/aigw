@@ -3,19 +3,14 @@ export default {
   title: 'Models · aigw',
   heading: 'Models',
   description:
-    'Every model the gateway can serve: virtual models created on the Virtual Model page, and the models each provider exposes (public id is provider/model). This page is a read-only catalog — create and edit them under Virtual Model or Model Provider.',
+    'Every provider model the gateway can serve (public id is provider/model). This page is a read-only catalog — create and edit them under Model Provider; Routing decides which requests reach them.',
   stats: {
     all: 'All models',
-    allHint: 'Virtual models + provider models',
-    virtual: 'Virtual models',
-    virtualHint: 'Model names clients can request',
-    provider: 'Provider models',
-    providerHint: '{count} unavailable'
-  },
-  tab: {
-    all: 'All',
-    virtual: 'Virtual models',
-    provider: 'Provider models'
+    allHint: 'Provider models in the catalog',
+    providers: 'Providers',
+    providersHint: 'Unique providers with models',
+    disabled: 'Disabled',
+    disabledHint: 'Models not available for routing'
   },
   searchPlaceholder: 'Search model ID / name / provider',
   column: {
@@ -29,13 +24,9 @@ export default {
     createdAt: 'Created'
   },
   source: {
-    virtual: 'Virtual model',
-    provider: 'Provider',
     discovered: 'Synced',
     manual: 'Manual'
   },
-  targets: '{count} targets',
-  targets_one: '{count} target',
   tiers: '{count} tiers',
   tiers_one: '{count} tier',
   priceHint: 'Input / output',
@@ -46,10 +37,9 @@ export default {
   },
   empty: {
     noMatchTitle: 'No matching models',
-    noMatchDescription: 'Adjust the search term or the source filter and try again.',
+    noMatchDescription: 'Adjust the search term and try again.',
     noneTitle: 'No models available yet',
-    noneDescription:
-      'Add a provider and its models under Model Provider, or create a virtual model on the Virtual Model page.'
+    noneDescription: 'Add a provider and its models under Model Provider.'
   },
   form: {
     modelId: 'Model ID',

@@ -60,8 +60,8 @@ type Provider struct {
 	APISchema   APISchema         `json:"api_schema"`
 	Enabled     bool              `json:"enabled"`
 
-	// Per-provider request retry. RetryCount of 0 leaves the virtual model as the
-	// only retry layer.
+	// Per-provider request retry. RetryCount of 0 disables retries for this
+	// provider.
 	RetryCount            int    `json:"retry_count"`
 	RetryBackoff          string `json:"retry_backoff"`
 	RetryInitialMS        int    `json:"retry_initial_ms"`
@@ -103,23 +103,19 @@ type ProviderInput struct {
 	ProxyPassword string `json:"proxy_password"`
 }
 
-type VirtualModelTarget struct {
-	ID              string `json:"id"`
-	VirtualModelID  string `json:"virtual_model_id"`
-	Role            string `json:"role"`
-	ProviderID      string `json:"provider_id"`
-	ProviderName    string `json:"provider_name"`
-	ProviderBaseURL string `json:"provider_base_url,omitempty"`
-	ProviderModelID string `json:"provider_model_id,omitempty"`
-	UpstreamModel   string `json:"upstream_model"`
-	// APISchema is the resolved upstream schema of this target: every protocol
-	// with enabled reporting whether the upstream speaks it, and endpoint the
-	// final upstream path for the enabled ones.
-	APISchema APISchema     `json:"api_schema"`
-	Weight    int           `json:"weight"`
-	Priority  int           `json:"priority"`
-	Enabled   bool          `json:"enabled"`
-	Health    *TargetHealth `json:"health,omitempty"`
+type RoutingTarget struct {
+	ID              string        `json:"id"`
+	RoutingID       string        `json:"routing_id"`
+	Role            string        `json:"role"`
+	ProviderID      string        `json:"provider_id"`
+	ProviderName    string        `json:"provider_name"`
+	ProviderBaseURL string        `json:"provider_base_url,omitempty"`
+	ProviderModelID string        `json:"provider_model_id,omitempty"`
+	UpstreamModel   string        `json:"upstream_model"`
+	Weight          int           `json:"weight"`
+	Priority        int           `json:"priority"`
+	Enabled         bool          `json:"enabled"`
+	Health          *TargetHealth `json:"health,omitempty"`
 }
 
 type TargetHealth struct {
@@ -130,34 +126,28 @@ type TargetHealth struct {
 	Error      string     `json:"error"`
 }
 
-type VirtualModel struct {
-	ID             string               `json:"id"`
-	Name           string               `json:"name"`
-	VirtualModel   string               `json:"virtual_model"`
-	Enabled        bool                 `json:"enabled"`
-	RetryCount     int                  `json:"retry_count"`
-	RetryPolicy    string               `json:"retry_policy"`
-	FallbackPolicy string               `json:"fallback_policy"`
-	RetryDelayMS   int                  `json:"retry_delay_ms"`
-	MaxBackoffMS   int                  `json:"max_backoff_ms"`
-	Targets        []VirtualModelTarget `json:"targets"`
-	CreatedAt      time.Time            `json:"created_at"`
-	UpdatedAt      time.Time            `json:"updated_at"`
+// Routing is a routing rule: a CEL expression over the inbound request selects
+// the ordered set of upstream targets that serves it.
+type Routing struct {
+	ID          string          `json:"id"`
+	Name        string          `json:"name"` // required, unique
+	Description string          `json:"description"`
+	Rules       string          `json:"rules"` // CEL, "" = match all
+	Enabled     bool            `json:"enabled"`
+	Targets     []RoutingTarget `json:"targets"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
-type VirtualModelInput struct {
-	Name           string                    `json:"name"`
-	VirtualModel   string                    `json:"virtual_model"`
-	Enabled        *bool                     `json:"enabled"`
-	RetryCount     int                       `json:"retry_count"`
-	RetryPolicy    string                    `json:"retry_policy"`
-	FallbackPolicy string                    `json:"fallback_policy"`
-	RetryDelayMS   int                       `json:"retry_delay_ms"`
-	MaxBackoffMS   int                       `json:"max_backoff_ms"`
-	Targets        []VirtualModelTargetInput `json:"targets"`
+type RoutingInput struct {
+	Name        string               `json:"name"`
+	Description string               `json:"description"`
+	Rules       string               `json:"rules"`
+	Enabled     *bool                `json:"enabled"`
+	Targets     []RoutingTargetInput `json:"targets"`
 }
 
-type VirtualModelTargetInput struct {
+type RoutingTargetInput struct {
 	ID              string `json:"id,omitempty"`
 	Role            string `json:"role"`
 	ProviderID      string `json:"provider_id"`
@@ -258,7 +248,7 @@ type RequestLog struct {
 	App              string    `json:"app"`
 	APIKeyName       string    `json:"api_key_name"`
 	ProviderName     string    `json:"provider_name"`
-	VirtualModelName string    `json:"virtual_model_name"`
+	RoutingName      string    `json:"routing_name"`
 	StatusCode       int       `json:"status_code"`
 	LatencyMS        int       `json:"latency_ms"`
 	PromptTokens     int       `json:"prompt_tokens"`
@@ -268,8 +258,6 @@ type RequestLog struct {
 	Stream           bool      `json:"stream"`
 	AttemptCount     int       `json:"attempt_count"`
 	FallbackUsed     bool      `json:"fallback_used"`
-	FallbackPolicy   string    `json:"fallback_policy"`
-	RetryPolicy      string    `json:"retry_policy"`
 	Error            string    `json:"error"`
 	ClientIP         string    `json:"client_ip"`
 }

@@ -13,7 +13,7 @@ export const navItems = [
   { href: '/logs', labelKey: 'nav.logs', icon: ChartLineIcon },
   { href: '/models', labelKey: 'nav.models', icon: LayersIcon },
   { href: '/providers', labelKey: 'nav.providers', icon: BoxesIcon },
-  { href: '/virtual-models', labelKey: 'nav.virtualModels', icon: RouteIcon },
+  { href: '/routing', labelKey: 'nav.routing', icon: RouteIcon },
   { href: '/keys', labelKey: 'nav.keys', icon: KeyRoundIcon },
   { href: '/settings', labelKey: 'nav.settings', icon: SettingsIcon }
 ];

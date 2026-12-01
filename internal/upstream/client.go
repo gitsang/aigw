@@ -117,7 +117,7 @@ func buildProxyURL(proxy store.ProxySettings) (*url.URL, error) {
 	return parsed, nil
 }
 
-// Do forwards a request body to a virtual model target. The caller owns the
+// Do forwards a request body to a routing target. The caller owns the
 // response body.
 //
 // When the provider configures its own retry policy, retries happen here, so a

@@ -24,16 +24,21 @@ ALTER TABLE providers DROP CONSTRAINT IF EXISTS providers_auth_type_check;
 ALTER TABLE providers ADD CONSTRAINT providers_auth_type_check
     CHECK (auth_type IN ('bearer', 'x-api-key', 'x-goog-api-key', 'none'));
 
--- ------------------------------------------- legacy "route" → "virtual model"
--- The console's configuration entity used to be called a routing rule / route.
--- It is now a virtual model end to end: console, admin API, JSON fields, Go
--- types and tables. Rename the legacy tables, columns, triggers and indexes in
--- place so existing deployments keep their data; the CREATE TABLE statements
--- below then become no-ops on a migrated database.
+-- --------------------------------------- legacy "virtual model" → "routing"
+-- Virtual models became routing rules: a CEL expression over {provider, model,
+-- api_schema} selects the targets, matching by public model name is gone, and
+-- routing-level retry/fallback policies were removed (provider retry remains).
+-- Rename the legacy tables, columns, triggers and indexes in place so existing
+-- deployments keep their data; the CREATE TABLE statements below then become
+-- no-ops on a migrated database. Deployments still on the older "route" naming
+-- are folded into virtual_models first.
 DO $$
 BEGIN
+    -- Fold the oldest "routing_rules" naming into virtual_models so a single
+    -- migration path handles every legacy generation.
     IF to_regclass('public.routing_rules') IS NOT NULL
-       AND to_regclass('public.virtual_models') IS NULL THEN
+       AND to_regclass('public.virtual_models') IS NULL
+       AND to_regclass('public.routings') IS NULL THEN
         ALTER TABLE routing_rules RENAME TO virtual_models;
     END IF;
     IF to_regclass('public.routing_targets') IS NOT NULL
@@ -43,10 +48,6 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_name = 'virtual_model_targets' AND column_name = 'rule_id') THEN
         ALTER TABLE virtual_model_targets RENAME COLUMN rule_id TO virtual_model_id;
-    END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_name = 'request_logs' AND column_name = 'route_name') THEN
-        ALTER TABLE request_logs RENAME COLUMN route_name TO virtual_model_name;
     END IF;
     IF EXISTS (SELECT 1 FROM pg_trigger
                WHERE tgname = 'routing_rules_set_updated_at'
@@ -59,6 +60,45 @@ BEGIN
                  AND tgrelid = to_regclass('public.virtual_model_targets')) THEN
         ALTER TRIGGER routing_targets_set_updated_at ON virtual_model_targets
             RENAME TO virtual_model_targets_set_updated_at;
+    END IF;
+
+    -- virtual model → routing.
+    IF to_regclass('public.virtual_models') IS NOT NULL
+       AND to_regclass('public.routings') IS NULL THEN
+        ALTER TABLE virtual_models RENAME TO routings;
+    END IF;
+    IF to_regclass('public.virtual_model_targets') IS NOT NULL
+       AND to_regclass('public.routing_targets') IS NULL THEN
+        ALTER TABLE virtual_model_targets RENAME TO routing_targets;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'routing_targets' AND column_name = 'virtual_model_id') THEN
+        ALTER TABLE routing_targets RENAME COLUMN virtual_model_id TO routing_id;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_trigger
+               WHERE tgname = 'virtual_models_set_updated_at'
+                 AND tgrelid = to_regclass('public.routings')) THEN
+        ALTER TRIGGER virtual_models_set_updated_at ON routings
+            RENAME TO routings_set_updated_at;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_trigger
+               WHERE tgname = 'virtual_model_targets_set_updated_at'
+                 AND tgrelid = to_regclass('public.routing_targets')) THEN
+        ALTER TRIGGER virtual_model_targets_set_updated_at ON routing_targets
+            RENAME TO routing_targets_set_updated_at;
+    END IF;
+END $$;
+
+-- Request logs follow the rename; the policy columns are retired below.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'request_logs' AND column_name = 'route_name') THEN
+        ALTER TABLE request_logs RENAME COLUMN route_name TO virtual_model_name;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'request_logs' AND column_name = 'virtual_model_name') THEN
+        ALTER TABLE request_logs RENAME COLUMN virtual_model_name TO routing_name;
     END IF;
 END $$;
 
@@ -75,30 +115,72 @@ BEGIN
     IF to_regclass('public.routing_targets_pkey') IS NOT NULL THEN
         ALTER INDEX routing_targets_pkey RENAME TO virtual_model_targets_pkey;
     END IF;
+    IF to_regclass('public.virtual_models_pkey') IS NOT NULL THEN
+        ALTER INDEX virtual_models_pkey RENAME TO routings_pkey;
+    END IF;
+    IF to_regclass('public.virtual_model_targets_pkey') IS NOT NULL THEN
+        ALTER INDEX virtual_model_targets_pkey RENAME TO routing_targets_pkey;
+    END IF;
+END $$;
+
+-- The legacy public-name uniqueness constraint has no equivalent: routing
+-- names are made unique by idx_routings_name below instead. Drop the
+-- constraint (which owns its index) on migrated databases.
+DO $$
+BEGIN
+    IF to_regclass('public.routings') IS NOT NULL THEN
+        ALTER TABLE routings DROP CONSTRAINT IF EXISTS virtual_models_virtual_model_key;
+        ALTER TABLE routings DROP CONSTRAINT IF EXISTS routing_rules_virtual_model_key;
+    END IF;
 END $$;
 
 -- The secondary indexes follow their renamed tables; drop the legacy names so
 -- the IF NOT EXISTS CREATE INDEX statements below recreate them under the new ones.
 DROP INDEX IF EXISTS idx_routing_targets_rule_id;
 DROP INDEX IF EXISTS idx_routing_targets_provider_id;
+DROP INDEX IF EXISTS idx_virtual_model_targets_virtual_model_id;
+DROP INDEX IF EXISTS idx_virtual_model_targets_provider_id;
 
-CREATE TABLE IF NOT EXISTS virtual_models (
+CREATE TABLE IF NOT EXISTS routings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
-    virtual_model TEXT NOT NULL UNIQUE,
+    description TEXT NOT NULL DEFAULT '',
+    rules TEXT NOT NULL DEFAULT '',
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    retry_count INTEGER NOT NULL DEFAULT 3 CHECK (retry_count BETWEEN 1 AND 20),
-    retry_policy TEXT NOT NULL DEFAULT 'exponential' CHECK (retry_policy IN ('fixed', 'exponential')),
-    fallback_policy TEXT NOT NULL DEFAULT 'fallback-first' CHECK (fallback_policy IN ('fallback-first', 'retry-first')),
-    retry_delay_ms INTEGER NOT NULL DEFAULT 250 CHECK (retry_delay_ms >= 0),
-    max_backoff_ms INTEGER NOT NULL DEFAULT 5000 CHECK (max_backoff_ms >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS virtual_model_targets (
+ALTER TABLE routings ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+ALTER TABLE routings ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
+
+-- A legacy virtual model matched requests by its public model name. Preserve
+-- that behavior as an equivalent CEL rule before retiring the column; escape
+-- backslashes and double quotes so the generated string literal stays valid.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'routings' AND column_name = 'virtual_model') THEN
+        UPDATE routings
+        SET rules = 'model == "' || replace(replace(virtual_model, '\', '\\'), '"', '\"') || '"'
+        WHERE rules = '' AND virtual_model <> '';
+    END IF;
+END $$;
+
+ALTER TABLE routings DROP COLUMN IF EXISTS virtual_model;
+-- Routing-level retry and fallback policies were removed; only the
+-- per-provider retry configuration remains.
+ALTER TABLE routings DROP COLUMN IF EXISTS retry_count;
+ALTER TABLE routings DROP COLUMN IF EXISTS retry_policy;
+ALTER TABLE routings DROP COLUMN IF EXISTS fallback_policy;
+ALTER TABLE routings DROP COLUMN IF EXISTS retry_delay_ms;
+ALTER TABLE routings DROP COLUMN IF EXISTS max_backoff_ms;
+ALTER TABLE routings DROP COLUMN IF EXISTS api_types;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_routings_name ON routings(name);
+
+CREATE TABLE IF NOT EXISTS routing_targets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    virtual_model_id UUID NOT NULL REFERENCES virtual_models(id) ON DELETE CASCADE,
+    routing_id UUID NOT NULL REFERENCES routings(id) ON DELETE CASCADE,
     role TEXT NOT NULL DEFAULT 'lb' CHECK (role IN ('lb', 'fallback')),
     provider_id UUID NOT NULL REFERENCES providers(id) ON DELETE RESTRICT,
     upstream_model TEXT NOT NULL,
@@ -110,7 +192,7 @@ CREATE TABLE IF NOT EXISTS virtual_model_targets (
 );
 
 CREATE TABLE IF NOT EXISTS target_health (
-    target_id UUID PRIMARY KEY REFERENCES virtual_model_targets(id) ON DELETE CASCADE,
+    target_id UUID PRIMARY KEY REFERENCES routing_targets(id) ON DELETE CASCADE,
     healthy BOOLEAN NOT NULL DEFAULT TRUE,
     checked_at TIMESTAMPTZ,
     latency_ms INTEGER NOT NULL DEFAULT 0,
@@ -141,7 +223,7 @@ CREATE TABLE IF NOT EXISTS request_logs (
     app TEXT NOT NULL DEFAULT '',
     api_key_name TEXT NOT NULL DEFAULT '',
     provider_name TEXT NOT NULL DEFAULT '',
-    virtual_model_name TEXT NOT NULL DEFAULT '',
+    routing_name TEXT NOT NULL DEFAULT '',
     status_code INTEGER NOT NULL DEFAULT 0,
     latency_ms INTEGER NOT NULL DEFAULT 0,
     prompt_tokens INTEGER NOT NULL DEFAULT 0,
@@ -151,17 +233,18 @@ CREATE TABLE IF NOT EXISTS request_logs (
     stream BOOLEAN NOT NULL DEFAULT FALSE,
     attempt_count INTEGER NOT NULL DEFAULT 1,
     fallback_used BOOLEAN NOT NULL DEFAULT FALSE,
-    fallback_policy TEXT NOT NULL DEFAULT '',
-    retry_policy TEXT NOT NULL DEFAULT '',
     error TEXT NOT NULL DEFAULT '',
     client_ip TEXT NOT NULL DEFAULT ''
 );
+-- Routing-level policies are no longer logged.
+ALTER TABLE request_logs DROP COLUMN IF EXISTS fallback_policy;
+ALTER TABLE request_logs DROP COLUMN IF EXISTS retry_policy;
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_request_logs_model ON request_logs(model);
 CREATE INDEX IF NOT EXISTS idx_request_logs_app ON request_logs(app);
 CREATE INDEX IF NOT EXISTS idx_request_logs_api_type ON request_logs(api_type);
-CREATE INDEX IF NOT EXISTS idx_virtual_model_targets_virtual_model_id ON virtual_model_targets(virtual_model_id);
-CREATE INDEX IF NOT EXISTS idx_virtual_model_targets_provider_id ON virtual_model_targets(provider_id);
+CREATE INDEX IF NOT EXISTS idx_routing_targets_routing_id ON routing_targets(routing_id);
+CREATE INDEX IF NOT EXISTS idx_routing_targets_provider_id ON routing_targets(provider_id);
 
 
 -- ------------------------------------------------------ provider model catalog
@@ -250,16 +333,11 @@ BEGIN
     END IF;
 END $$;
 
-ALTER TABLE virtual_model_targets
+ALTER TABLE routing_targets
     ADD COLUMN IF NOT EXISTS provider_model_id UUID REFERENCES provider_models(id) ON DELETE SET NULL;
-ALTER TABLE virtual_model_targets DROP COLUMN IF EXISTS api_type;
-ALTER TABLE virtual_model_targets DROP COLUMN IF EXISTS api_types;
-ALTER TABLE virtual_model_targets DROP COLUMN IF EXISTS upstream_path;
-
--- A virtual model accepts every entry protocol: the inbound protocol is always
--- forwarded as-is, and each target negotiates its own upstream protocol. The
--- per-virtual-model entry protocol allow-list is therefore gone.
-ALTER TABLE virtual_models DROP COLUMN IF EXISTS api_types;
+ALTER TABLE routing_targets DROP COLUMN IF EXISTS api_type;
+ALTER TABLE routing_targets DROP COLUMN IF EXISTS api_types;
+ALTER TABLE routing_targets DROP COLUMN IF EXISTS upstream_path;
 
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$
 BEGIN
@@ -272,12 +350,12 @@ DROP TRIGGER IF EXISTS providers_set_updated_at ON providers;
 CREATE TRIGGER providers_set_updated_at BEFORE UPDATE ON providers
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-DROP TRIGGER IF EXISTS virtual_models_set_updated_at ON virtual_models;
-CREATE TRIGGER virtual_models_set_updated_at BEFORE UPDATE ON virtual_models
+DROP TRIGGER IF EXISTS routings_set_updated_at ON routings;
+CREATE TRIGGER routings_set_updated_at BEFORE UPDATE ON routings
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
-DROP TRIGGER IF EXISTS virtual_model_targets_set_updated_at ON virtual_model_targets;
-CREATE TRIGGER virtual_model_targets_set_updated_at BEFORE UPDATE ON virtual_model_targets
+DROP TRIGGER IF EXISTS routing_targets_set_updated_at ON routing_targets;
+CREATE TRIGGER routing_targets_set_updated_at BEFORE UPDATE ON routing_targets
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 DROP TRIGGER IF EXISTS provider_models_set_updated_at ON provider_models;
@@ -287,8 +365,8 @@ FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 -- ------------------------------------------------- provider behavior settings
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 
--- Per-provider request retry, applied around each upstream call. A retry count of
--- 0 keeps the virtual model's retry policy as the only retry layer.
+-- Per-provider request retry, applied around each upstream call. A retry count
+-- of 0 disables retries for the provider.
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS retry_count INTEGER NOT NULL DEFAULT 0
     CHECK (retry_count BETWEEN 0 AND 20);
 ALTER TABLE providers ADD COLUMN IF NOT EXISTS retry_backoff TEXT NOT NULL DEFAULT 'exponential'

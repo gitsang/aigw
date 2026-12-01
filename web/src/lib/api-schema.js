@@ -1,7 +1,7 @@
 /**
- * Upstream API protocols shared by providers, provider models and virtual model
- * targets, in the canonical order the gateway uses when it has to fall back
- * from the inbound protocol to the first protocol the upstream supports.
+ * Upstream API protocols shared by providers and provider models, in the
+ * canonical order the gateway uses when it has to fall back from the inbound
+ * protocol to the first protocol the upstream supports.
  */
 export const API_PROTOCOLS = [
   { value: 'chat.completions', label: 'Chat Completions', defaultEndpoint: '/v1/chat/completions' },

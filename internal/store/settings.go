@@ -13,7 +13,7 @@ import (
 type Settings struct {
 	// AutoModelMatch dispatches a request to the first provider model whose
 	// public "{providerId}/{modelId}" id contains the requested model name when
-	// no virtual model matches it.
+	// no routing rule matches it.
 	AutoModelMatch bool `json:"auto_model_match"`
 }
 
@@ -79,7 +79,7 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, raw
 }
 
 // AutoModelMatchEnabled is a hot-path helper used by the gateway when a request
-// model has no virtual model.
+// model matches no routing rule.
 func (s *Store) AutoModelMatchEnabled(ctx context.Context) bool {
 	settings, err := s.GetSettings(ctx)
 	if err != nil {

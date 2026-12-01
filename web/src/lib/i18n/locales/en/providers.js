@@ -35,7 +35,7 @@ export default {
   },
   empty: {
     noProvidersDescription:
-      'Add an upstream service first, then configure its models and virtual models.',
+      'Add an upstream service first, then configure its models and routings.',
     selectTitle: 'Select a Provider on the left',
     selectDescription: 'Or create a new upstream service.'
   },
@@ -74,7 +74,7 @@ export default {
     timeoutHint: '{duration} · upper bound for a single upstream call',
     retryTitle: 'Retry policy',
     retryDescription:
-      'Provider-level retries; when set to 0 only the virtual model retry policy applies.',
+      'Provider-level retries; when set to 0 this upstream is tried only once per attempt.',
     attempts: '{count} attempts',
     attempts_one: '{count} attempt',
     retryDisabled: 'Not enabled',
@@ -121,7 +121,7 @@ export default {
   delete: {
     title: 'Delete Provider',
     description:
-      'Delete {name}? Its models are deleted as well. Deletion is blocked while a virtual model target references it.',
+      'Delete {name}? Its models are deleted as well. Deletion is blocked while a routing target references it.',
   },
   duration: {
     minutes: '{value} min'

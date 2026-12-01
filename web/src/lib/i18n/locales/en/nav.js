@@ -4,7 +4,7 @@ export default {
   logs: 'Logs & Stats',
   models: 'Models',
   providers: 'Model Provider',
-  virtualModels: 'Virtual Model',
+  routing: 'Routing',
   keys: 'API Keys',
   settings: 'Settings'
 };

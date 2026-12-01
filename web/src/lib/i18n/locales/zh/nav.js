@@ -4,7 +4,7 @@ export default {
   logs: '日志与统计',
   models: '模型目录',
   providers: 'Model Provider',
-  virtualModels: 'Virtual Model',
+  routing: 'Routing',
   keys: 'API Keys',
   settings: 'Settings'
 };

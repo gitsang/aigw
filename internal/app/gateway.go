@@ -13,6 +13,7 @@ import (
 
 	"github.com/gitsang/aigw/internal/config"
 	"github.com/gitsang/aigw/internal/router"
+	"github.com/gitsang/aigw/internal/rules"
 	"github.com/gitsang/aigw/internal/store"
 	"github.com/gitsang/aigw/internal/translate"
 	"github.com/gitsang/aigw/internal/upstream"
@@ -93,22 +94,22 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 			return
 		}
 
-		vm, autoTarget, err := a.resolveVirtualModel(r.Context(), req.Model, apiType)
+		routing, autoTarget, err := a.resolveRouting(r.Context(), req.Model, apiType)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeGatewayError(w, apiType, http.StatusNotFound, "model_not_found",
-					fmt.Sprintf("no virtual model or provider model matched %q", req.Model))
+					fmt.Sprintf("no routing rule or provider model matched %q", req.Model))
 				return
 			}
-			a.log.Error("load virtual model", "error", err)
-			writeGatewayError(w, apiType, http.StatusInternalServerError, "gateway_error", "failed to load virtual model")
+			a.log.Error("resolve routing", "error", err)
+			writeGatewayError(w, apiType, http.StatusInternalServerError, "gateway_error", "failed to resolve routing")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), a.cfg.Gateway.RequestTimeout)
 		defer cancel()
 
 		state := &attemptState{}
-		result := a.runner.Execute(ctx, vm, func(execCtx context.Context, target store.VirtualModelTarget) router.AttemptOutcome {
+		result := a.runner.Execute(ctx, routing, func(execCtx context.Context, target store.RoutingTarget) router.AttemptOutcome {
 			if autoTarget != nil {
 				return a.attemptResolved(execCtx, req, *autoTarget, state)
 			}
@@ -117,9 +118,8 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 
 		logEntry := store.RequestLog{
 			RequestID: requestID, APIType: apiType, Model: req.Model, App: apiKey.App,
-			APIKeyName: apiKey.Name, VirtualModelName: vm.Name, Stream: req.Stream,
+			APIKeyName: apiKey.Name, RoutingName: routing.Name, Stream: req.Stream,
 			AttemptCount: len(result.Attempts), FallbackUsed: result.FallbackUsed,
-			FallbackPolicy: vm.FallbackPolicy, RetryPolicy: vm.RetryPolicy,
 			ClientIP: clientIP(r),
 		}
 		status := 0
@@ -174,7 +174,7 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 		}
 
 		if req.Stream {
-			status = a.streamResponse(w, r, apiType, req, state, vm)
+			status = a.streamResponse(w, r, apiType, req, state)
 			return
 		}
 		downstream, err := translate.BuildResponse(apiType, state.parsed, req.Model)
@@ -190,51 +190,71 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 	}
 }
 
-// resolveVirtualModel loads the virtual model for a requested model name. When
-// none matches, the optional auto model matching fallback dispatches the request
-// to the first provider model whose public id contains the requested name.
-//
-// The returned autoTarget is non-nil only for an auto-matched model; in that
-// case the virtual model is a synthetic single-target one carrying the same
-// model name.
-func (a *App) resolveVirtualModel(ctx context.Context, model, inboundAPIType string) (store.VirtualModel, *store.RuntimeTarget, error) {
-	vm, err := a.store.GetVirtualModelByModel(ctx, model)
-	if err == nil {
-		return vm, nil, nil
+// splitRequestedModel splits the client-supplied model at the first "/": the
+// prefix names the provider (empty when there is no slash) and the remainder is
+// the model id. These are the `provider` and `model` variables of routing rules.
+func splitRequestedModel(requested string) (provider, model string) {
+	requested = strings.TrimSpace(requested)
+	if i := strings.Index(requested, "/"); i >= 0 {
+		return requested[:i], requested[i+1:]
 	}
-	if !errors.Is(err, store.ErrNotFound) {
-		return store.VirtualModel{}, nil, err
+	return "", requested
+}
+
+// resolveRouting picks the routing rule that serves a request. The requested
+// model is split into provider / model id, then every enabled routing is
+// evaluated in creation order against {provider, model, api_schema}; the first
+// match wins. An empty rules expression matches everything.
+//
+// When no routing matches, the optional auto model matching fallback dispatches
+// the request to the first provider model whose public id contains the requested
+// name. The returned autoTarget is non-nil only in that case; the routing is
+// then a synthetic single-target one named "auto-match".
+func (a *App) resolveRouting(ctx context.Context, requestedModel, inboundAPIType string) (store.Routing, *store.RuntimeTarget, error) {
+	provider, model := splitRequestedModel(requestedModel)
+	routings, err := a.store.ListRoutings(ctx)
+	if err != nil {
+		return store.Routing{}, nil, err
+	}
+	for _, routing := range routings {
+		if !routing.Enabled {
+			continue
+		}
+		ok, err := rules.Match(routing.Rules, provider, model, inboundAPIType)
+		if err != nil {
+			a.log.Warn("routing rule evaluation failed", "routing", routing.Name, "error", err)
+			continue
+		}
+		if ok {
+			return routing, nil, nil
+		}
 	}
 	if !a.store.AutoModelMatchEnabled(ctx) {
-		return store.VirtualModel{}, nil, err
+		return store.Routing{}, nil, store.ErrNotFound
 	}
-	match, err := a.store.MatchProviderModel(ctx, model)
+	match, err := a.store.MatchProviderModel(ctx, requestedModel)
 	if err != nil {
-		return store.VirtualModel{}, nil, err
+		return store.Routing{}, nil, err
 	}
 	target, err := a.store.ResolveModelTarget(ctx, match.ProviderModelID, inboundAPIType)
 	if err != nil {
-		return store.VirtualModel{}, nil, err
+		return store.Routing{}, nil, err
 	}
-	a.log.Info("auto matched model", "requested", model, "matched", match.ID(),
+	a.log.Info("auto matched model", "requested", requestedModel, "matched", match.ID(),
 		"provider", target.ProviderName)
-	return autoMatchVirtualModel(model, target), &target, nil
+	return autoMatchRouting(target), &target, nil
 }
 
 // autoMatchModelName labels the request log of an auto-matched dispatch.
 const autoMatchModelName = "auto-match"
 
-// autoMatchVirtualModel wraps a resolved provider model in a single-target
-// virtual model so the existing retry/fallback runner can execute it unchanged.
-func autoMatchVirtualModel(model string, target store.RuntimeTarget) store.VirtualModel {
-	return store.VirtualModel{
-		Name:           autoMatchModelName,
-		VirtualModel:   model,
-		Enabled:        true,
-		RetryCount:     1,
-		RetryPolicy:    "fixed",
-		FallbackPolicy: "fallback-first",
-		Targets: []store.VirtualModelTarget{{
+// autoMatchRouting wraps a resolved provider model in a single-target routing
+// so the LB/fallback runner can execute it unchanged.
+func autoMatchRouting(target store.RuntimeTarget) store.Routing {
+	return store.Routing{
+		Name:    autoMatchModelName,
+		Enabled: true,
+		Targets: []store.RoutingTarget{{
 			ID:            target.TargetID,
 			Role:          store.RoleLB,
 			ProviderID:    target.ProviderID,
@@ -246,7 +266,7 @@ func autoMatchVirtualModel(model string, target store.RuntimeTarget) store.Virtu
 	}
 }
 
-func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPIType string, target store.VirtualModelTarget, state *attemptState) router.AttemptOutcome {
+func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPIType string, target store.RoutingTarget, state *attemptState) router.AttemptOutcome {
 	runtimeTarget, err := a.store.ResolveTarget(ctx, target.ID, inboundAPIType)
 	if err != nil {
 		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: fmt.Errorf("load target: %w", err)}
@@ -307,7 +327,7 @@ func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtim
 	return router.AttemptOutcome{Success: true, StatusCode: http.StatusOK}
 }
 
-func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType string, req translate.Request, state *attemptState, vm store.VirtualModel) int {
+func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType string, req translate.Request, state *attemptState) int {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeGatewayError(w, apiType, http.StatusInternalServerError, "gateway_error", "streaming is not supported by the server")
@@ -371,7 +391,6 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType str
 		}
 	}
 	state.usage = conv.Usage()
-	_ = vm
 	return status
 }
 

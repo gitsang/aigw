@@ -52,8 +52,8 @@ type HealthConfig struct {
 	Concurrency int           `yaml:"concurrency"`
 }
 
-// GatewayConfig holds per-request gateway limits. Retry/fallback policy is no
-// longer global: it belongs to each virtual model.
+// GatewayConfig holds per-request gateway limits. Routing rules and target
+// fallbacks are configured in the console; retries are per provider.
 type GatewayConfig struct {
 	RequestTimeout time.Duration `yaml:"request_timeout"`
 	MaxBodyBytes   int64         `yaml:"max_body_bytes"`

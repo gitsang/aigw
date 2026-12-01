@@ -28,13 +28,6 @@
   import StatusBadge from '$lib/components/app/status-badge.svelte';
   import ConfirmDialog from '$lib/components/app/confirm-dialog.svelte';
 
-  import {
-    API_PROTOCOLS,
-    apiSchemaLabel,
-    apiSchemaProtocols,
-    effectiveAPISchema
-  } from '$lib/api-schema.js';
-
   const blankTarget = (role = 'lb') => ({
     role,
     provider_id: '',
@@ -44,53 +37,23 @@
     priority: 0,
     enabled: true
   });
-  const blankVirtualModel = () => ({
+  const blankRouting = () => ({
     name: '',
-    virtual_model: '',
+    description: '',
+    rules: '',
     enabled: true,
-    retry_count: 3,
-    retry_policy: 'exponential',
-    fallback_policy: 'fallback-first',
-    retry_delay_ms: 250,
-    max_backoff_ms: 5000,
     targets: [blankTarget('lb'), blankTarget('fallback')]
   });
 
   /* Select options are defined once per select and reused for the closed
    * trigger (`items`), the option list and the read-only card badges, so the
-   * three can never drift apart. `labelKey`/`hintKey` resolve through `t()`
-   * inside the `$derived` below, which re-runs when the locale changes; the two
-   * target roles are protocol jargon and keep a literal label in every locale. */
-  const fallbackPolicyOptions = [
-    {
-      value: 'fallback-first',
-      labelKey: 'virtualModels.policy.fallbackFirst',
-      hintKey: 'virtualModels.policy.fallbackFirstHint'
-    },
-    {
-      value: 'retry-first',
-      labelKey: 'virtualModels.policy.retryFirst',
-      hintKey: 'virtualModels.policy.retryFirstHint'
-    }
-  ];
-  const retryPolicyOptions = [
-    { value: 'exponential', labelKey: 'virtualModels.policy.exponential' },
-    { value: 'fixed', labelKey: 'virtualModels.policy.fixed' }
-  ];
+   * three can never drift apart. The two target roles are protocol jargon and
+   * keep a literal label in every locale. */
   const targetRoleOptions = [
     { value: 'lb', label: 'LB' },
     { value: 'fallback', label: 'Fallback' }
   ];
 
-  const keyedItems = (options) =>
-    options.map((option) => ({
-      value: option.value,
-      label: t(option.labelKey),
-      hint: option.hintKey ? t(option.hintKey) : ''
-    }));
-
-  const fallbackPolicyItems = $derived(keyedItems(fallbackPolicyOptions));
-  const retryPolicyItems = $derived(keyedItems(retryPolicyOptions));
   const targetRoleItems = $derived(
     targetRoleOptions.map((option) => ({ value: option.value, label: option.label }))
   );
@@ -99,7 +62,7 @@
    * back to the raw value so data written by an older backend stays visible. */
   const labelOf = (items, value) => items.find((item) => item.value === value)?.label ?? value;
 
-  let virtualModels = $state([]);
+  let routings = $state([]);
   let providers = $state([]);
   let providerModels = $state({});
   let loading = $state(true);
@@ -113,7 +76,7 @@
 
   let modalOpen = $state(false);
   let editingId = $state(null);
-  let form = $state(blankVirtualModel());
+  let form = $state(blankRouting());
   let saving = $state(false);
 
   let deleteTarget = $state(null);
@@ -123,8 +86,8 @@
     loading = true;
     error = '';
     try {
-      [virtualModels, providers] = await Promise.all([
-        api('/api/admin/virtual-models'),
+      [routings, providers] = await Promise.all([
+        api('/api/admin/routings'),
         api('/api/admin/providers')
       ]);
     } catch (e) {
@@ -136,7 +99,7 @@
 
   async function openCreate() {
     editingId = null;
-    form = blankVirtualModel();
+    form = blankRouting();
     for (const provider of providers) await ensureModels(provider.id);
     if (providers.length) {
       form.targets[0].provider_id = providers[0].id;
@@ -149,18 +112,14 @@
     modalOpen = true;
   }
 
-  async function openEdit(vm) {
-    editingId = vm.id;
+  async function openEdit(routing) {
+    editingId = routing.id;
     form = {
-      name: vm.name,
-      virtual_model: vm.virtual_model,
-      enabled: vm.enabled,
-      retry_count: vm.retry_count,
-      retry_policy: vm.retry_policy,
-      fallback_policy: vm.fallback_policy,
-      retry_delay_ms: vm.retry_delay_ms,
-      max_backoff_ms: vm.max_backoff_ms,
-      targets: vm.targets.map((target) => ({
+      name: routing.name,
+      description: routing.description || '',
+      rules: routing.rules || '',
+      enabled: routing.enabled,
+      targets: routing.targets.map((target) => ({
         id: target.id,
         role: target.role,
         provider_id: target.provider_id,
@@ -198,7 +157,7 @@
         providerModels[providerID] = await api(`/api/admin/providers/${providerID}/models`);
       } catch (e) {
         providerModels[providerID] = [];
-        toast.error(t('virtualModels.toast.modelsLoadFailed', { error: e.message }));
+        toast.error(t('routing.toast.modelsLoadFailed', { error: e.message }));
       }
     }
     return providerModels[providerID];
@@ -207,43 +166,10 @@
   function modelsFor(providerID) {
     return providerModels[providerID] || [];
   }
-  function modelOf(target) {
-    return modelsFor(target.provider_id).find((model) => model.id === target.provider_model_id);
-  }
-  function providerOf(target) {
-    return providers.find((provider) => provider.id === target.provider_id);
-  }
   function updateTarget(index, patch) {
     form.targets = form.targets.map((target, i) =>
       i === index ? { ...target, ...patch } : target
     );
-  }
-  /** Effective API schema previewed for a target: mirrors the gateway
-   * resolution between the selected model and its provider. */
-  function previewSchema(target) {
-    return effectiveAPISchema(modelOf(target)?.api_schema, providerOf(target)?.api_schema);
-  }
-  /** Protocols the selected upstream model (or its provider) can speak, in the
-   * fixed order chat.completions → responses → messages → interactions. This is
-   * read-only: a target always forwards the inbound protocol when the upstream
-   * supports it and otherwise falls back to the first entry of this list. */
-  function supportedProtocols(target) {
-    return apiSchemaProtocols(previewSchema(target));
-  }
-  /** Endpoint summary for an effective schema: only non-default endpoints are
-   * listed, everything else resolves to the built-in default. */
-  function endpointSummary(schema) {
-    const parts = [];
-    for (const protocol of API_PROTOCOLS) {
-      const entry = schema?.[protocol.value];
-      if (!entry?.enabled) continue;
-      if (entry.endpoint === protocol.defaultEndpoint) continue;
-      parts.push(`${apiSchemaLabel(protocol.value)}: ${entry.endpoint}`);
-    }
-    return parts.length ? parts.join('  ') : t('virtualModels.target.builtinEndpoint');
-  }
-  function targetEndpointHint(target) {
-    return endpointSummary(previewSchema(target));
   }
   async function onProviderChange(index) {
     updateTarget(index, { provider_model_id: '', upstream_model: '' });
@@ -255,22 +181,20 @@
   }
 
   async function save() {
-    if (!form.virtual_model.trim()) return toast.error(t('virtualModels.toast.virtualModelRequired'));
-    if (!form.targets.length) return toast.error(t('virtualModels.toast.targetRequired'));
+    if (!form.name.trim()) return toast.error(t('routing.toast.nameRequired'));
+    if (!form.targets.length) return toast.error(t('routing.toast.targetRequired'));
     if (form.targets.some((target) => !target.provider_id || !target.provider_model_id)) {
-      return toast.error(t('virtualModels.toast.targetIncomplete'));
+      return toast.error(t('routing.toast.targetIncomplete'));
     }
     saving = true;
     try {
       const payload = { ...form, targets: form.targets.map((target) => ({ ...target })) };
       if (editingId) {
-        await api(`/api/admin/virtual-models/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        await api(`/api/admin/routings/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
       } else {
-        await api('/api/admin/virtual-models', { method: 'POST', body: JSON.stringify(payload) });
+        await api('/api/admin/routings', { method: 'POST', body: JSON.stringify(payload) });
       }
-      toast.success(
-        editingId ? t('virtualModels.toast.updated') : t('virtualModels.toast.created')
-      );
+      toast.success(editingId ? t('routing.toast.updated') : t('routing.toast.created'));
       modalOpen = false;
       await load();
     } catch (e) {
@@ -283,8 +207,8 @@
   async function remove() {
     deleting = true;
     try {
-      await api(`/api/admin/virtual-models/${deleteTarget.id}`, { method: 'DELETE' });
-      toast.success(t('virtualModels.toast.deleted'));
+      await api(`/api/admin/routings/${deleteTarget.id}`, { method: 'DELETE' });
+      toast.success(t('routing.toast.deleted'));
       deleteTarget = null;
       await load();
     } catch (e) {
@@ -298,16 +222,13 @@
 </script>
 
 <svelte:head>
-  <title>{t('virtualModels.title')}</title>
+  <title>{t('routing.title')}</title>
 </svelte:head>
 
-<PageHeader
-  title={t('virtualModels.heading')}
-  description={t('virtualModels.description')}
->
+<PageHeader title={t('routing.heading')} description={t('routing.description')}>
   <Button onclick={openCreate} disabled={!providers.length}>
     <PlusIcon />
-    {t('virtualModels.action.create')}
+    {t('routing.action.create')}
   </Button>
 </PageHeader>
 
@@ -315,11 +236,11 @@
   <Alert>
     <TriangleAlertIcon />
     <AlertDescription>
-      {t('virtualModels.setup.before')}
+      {t('routing.setup.before')}
       <a href="/providers" class="font-medium underline underline-offset-2"
-        >{t('virtualModels.setup.link')}</a
+        >{t('routing.setup.link')}</a
       >
-      {t('virtualModels.setup.after')}
+      {t('routing.setup.after')}
     </AlertDescription>
   </Alert>
 {/if}
@@ -336,21 +257,21 @@
       <Skeleton class="h-[184px] w-full rounded-lg" />
     {/each}
   </div>
-{:else if !virtualModels.length}
+{:else if !routings.length}
   <Card.Root>
     <Card.Content>
       <Empty.Root class="py-10">
         <Empty.Header>
           <Empty.Media variant="icon"><RouteIcon /></Empty.Media>
-          <Empty.Title>{t('virtualModels.empty.title')}</Empty.Title>
+          <Empty.Title>{t('routing.empty.title')}</Empty.Title>
           <Empty.Description>
-            {t('virtualModels.empty.description')}
+            {t('routing.empty.description')}
           </Empty.Description>
         </Empty.Header>
         <Empty.Content>
           <Button variant="outline" onclick={openCreate} disabled={!providers.length}>
             <PlusIcon />
-            {t('virtualModels.action.createEmpty')}
+            {t('routing.action.createEmpty')}
           </Button>
         </Empty.Content>
       </Empty.Root>
@@ -358,37 +279,35 @@
   </Card.Root>
 {:else}
   <section class="space-y-2.5">
-    {#each virtualModels as vm (vm.id)}
+    {#each routings as routing (routing.id)}
       <Card.Root class="gap-2">
         <Card.Header>
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0 space-y-1.5">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-mono text-sm font-semibold tracking-tight">
-                  {vm.virtual_model}
-                </span>
-                <StatusBadge tone={vm.enabled ? 'success' : 'neutral'} dot>
-                  {vm.enabled
-                    ? t('virtualModels.state.enabled')
-                    : t('virtualModels.state.disabled')}
+                <span class="text-sm font-semibold tracking-tight">{routing.name}</span>
+                <StatusBadge tone={routing.enabled ? 'success' : 'neutral'} dot>
+                  {routing.enabled ? t('routing.state.enabled') : t('routing.state.disabled')}
                 </StatusBadge>
-                <StatusBadge tone="violet">
-                  {labelOf(fallbackPolicyItems, vm.fallback_policy)}
-                </StatusBadge>
-                <StatusBadge tone="warning">
-                  {labelOf(retryPolicyItems, vm.retry_policy)} · {vm.retry_count}x
+                <StatusBadge tone="neutral">
+                  {t('routing.card.targets', { count: routing.targets.length })}
                 </StatusBadge>
               </div>
-              <div class="text-[11px] text-muted-foreground">
-                {t('virtualModels.card.meta', {
-                  name: vm.name,
-                  delay: vm.retry_delay_ms,
-                  backoff: vm.max_backoff_ms
-                })}
+              <div class="truncate text-[11px]">
+                {#if routing.rules}
+                  <span class="font-mono text-muted-foreground" title={routing.rules}>
+                    {routing.rules}
+                  </span>
+                {:else}
+                  <span class="text-muted-foreground">{t('routing.card.matchAll')}</span>
+                {/if}
               </div>
+              {#if routing.description}
+                <div class="text-[11px] text-muted-foreground">{routing.description}</div>
+              {/if}
             </div>
             <div class="flex shrink-0 items-center gap-1">
-              <Button variant="outline" size="sm" onclick={() => openEdit(vm)}>
+              <Button variant="outline" size="sm" onclick={() => openEdit(routing)}>
                 <PencilIcon />
                 {t('common.action.edit')}
               </Button>
@@ -396,7 +315,7 @@
                 variant="ghost"
                 size="sm"
                 class="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onclick={() => (deleteTarget = vm)}
+                onclick={() => (deleteTarget = routing)}
               >
                 <Trash2Icon />
                 {t('common.action.delete')}
@@ -407,20 +326,18 @@
 
         <Card.Content>
           <div class="overflow-x-auto">
-            <div class="min-w-[720px] overflow-hidden rounded-lg border">
+            <div class="min-w-[560px] overflow-hidden rounded-lg border">
               <div
-                class="grid grid-cols-[70px_minmax(180px,1.4fr)_minmax(190px,1.1fr)_60px_minmax(140px,0.9fr)] gap-2 bg-muted/50 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
+                class="grid grid-cols-[70px_minmax(200px,1.6fr)_60px_minmax(160px,1fr)] gap-2 bg-muted/50 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
               >
-                <span>{t('virtualModels.column.role')}</span>
-                <span>{t('virtualModels.column.providerUpstream')}</span>
-                <span>{t('virtualModels.column.upstreamProtocol')}</span>
-                <span class="text-right">{t('virtualModels.column.weight')}</span>
-                <span>{t('virtualModels.column.health')}</span>
+                <span>{t('routing.column.role')}</span>
+                <span>{t('routing.column.providerUpstream')}</span>
+                <span class="text-right">{t('routing.column.weight')}</span>
+                <span>{t('routing.column.health')}</span>
               </div>
-              {#each vm.targets as target, index (target.id ?? index)}
-                {@const protocols = apiSchemaProtocols(target.api_schema)}
+              {#each routing.targets as target, index (target.id ?? index)}
                 <div
-                  class="grid grid-cols-[70px_minmax(180px,1.4fr)_minmax(190px,1.1fr)_60px_minmax(140px,0.9fr)] items-center gap-2 border-t px-2.5 py-1.5 text-[11px]"
+                  class="grid grid-cols-[70px_minmax(200px,1.6fr)_60px_minmax(160px,1fr)] items-center gap-2 border-t px-2.5 py-1.5 text-[11px]"
                   class:opacity-60={!target.enabled}
                 >
                   <div>
@@ -434,26 +351,16 @@
                       {target.upstream_model}
                     </div>
                   </div>
-                  <div class="min-w-0">
-                    <div class="truncate font-mono text-[10.5px]">
-                      {protocols.length
-                        ? protocols.map(apiSchemaLabel).join(' · ')
-                        : t('virtualModels.target.inheritProtocol')}
-                    </div>
-                    <div class="truncate text-[10px] text-muted-foreground">
-                      {endpointSummary(target.api_schema)}
-                    </div>
-                  </div>
                   <div class="text-right font-mono tabular-nums">
                     {target.role === 'fallback' ? '—' : target.weight}
                   </div>
                   <div class="min-w-0 space-y-0.5">
                     {#if target.role === 'fallback'}
-                      <StatusBadge tone="neutral">{t('virtualModels.target.fallbackOnly')}</StatusBadge>
+                      <StatusBadge tone="neutral">{t('routing.target.fallbackOnly')}</StatusBadge>
                     {:else if target.health?.healthy}
-                      <StatusBadge tone="success" dot>{t('virtualModels.health.healthy')}</StatusBadge>
+                      <StatusBadge tone="success" dot>{t('routing.health.healthy')}</StatusBadge>
                     {:else}
-                      <StatusBadge tone="danger" dot>{t('virtualModels.health.unhealthy')}</StatusBadge>
+                      <StatusBadge tone="danger" dot>{t('routing.health.unhealthy')}</StatusBadge>
                     {/if}
                     {#if target.health?.checked_at}
                       <div class="truncate text-[10px] text-muted-foreground">
@@ -483,20 +390,18 @@
   <Dialog.Content class="max-h-[88vh] overflow-y-auto sm:max-w-4xl">
     <Dialog.Header>
       <Dialog.Title>
-        {editingId
-          ? t('virtualModels.dialog.editTitle')
-          : t('virtualModels.dialog.createTitle')}
+        {editingId ? t('routing.dialog.editTitle') : t('routing.dialog.createTitle')}
       </Dialog.Title>
       <Dialog.Description>
-        {t('virtualModels.dialog.description')}
+        {t('routing.dialog.description')}
       </Dialog.Description>
     </Dialog.Header>
 
     <div class="flex items-center justify-between gap-2 rounded-lg border px-3 py-2">
       <div class="space-y-0.5">
-        <div class="text-xs font-medium">{t('virtualModels.dialog.enabledLabel')}</div>
+        <div class="text-xs font-medium">{t('routing.dialog.enabledLabel')}</div>
         <div class="text-[10.5px] text-muted-foreground">
-          {t('virtualModels.dialog.enabledHint')}
+          {t('routing.dialog.enabledHint')}
         </div>
       </div>
       <Switch bind:checked={form.enabled} />
@@ -505,85 +410,64 @@
     <div class="grid gap-3 sm:grid-cols-2">
       <div class="grid gap-1.5">
         <Label for="r-name">
-          {t('virtualModels.form.name')}
+          {t('routing.form.name')}
           <span class="text-[10px] font-normal text-muted-foreground"
-            >{t('virtualModels.form.nameHint')}</span
+            >{t('routing.form.nameHint')}</span
           >
         </Label>
-        <Input id="r-name" bind:value={form.name} placeholder="deepseek-flash-lb" />
+        <Input id="r-name" bind:value={form.name} placeholder="gpt-4o-lb" />
       </div>
       <div class="grid gap-1.5">
-        <Label for="r-model">
-          {t('virtualModels.form.virtualModelId')}
+        <Label for="r-description">
+          {t('routing.form.description')}
           <span class="text-[10px] font-normal text-muted-foreground"
-            >{t('virtualModels.form.virtualModelIdHint')}</span
+            >{t('routing.form.descriptionHint')}</span
           >
         </Label>
         <Input
-          id="r-model"
-          class="font-mono"
-          bind:value={form.virtual_model}
-          placeholder="deepseek-flash"
+          id="r-description"
+          bind:value={form.description}
+          placeholder={t('routing.form.descriptionPlaceholder')}
         />
       </div>
     </div>
 
-    <div class="grid gap-3 sm:grid-cols-2">
-      <div class="grid gap-1.5 sm:col-span-2">
-        <Label for="r-fallback">{t('virtualModels.form.fallbackPolicy')}</Label>
-        <Select.Root
-          type="single"
-          bind:value={form.fallback_policy}
-          items={fallbackPolicyItems}
+    <div class="grid gap-1.5">
+      <Label for="r-rules">
+        {t('routing.form.rules')}
+        <span class="text-[10px] font-normal text-muted-foreground"
+          >{t('routing.form.rulesHint')}</span
         >
-          <Select.Trigger class="w-full max-w-xs" id="r-fallback">
-            <Select.Value placeholder={fallbackPolicyItems[0]?.label} />
-          </Select.Trigger>
-          <Select.Content>
-            {#each fallbackPolicyItems as option (option.value)}
-              <Select.Item value={option.value} label={option.label} class="pr-7">
-                <!-- The shadcn item wrapper is `shrink-0 whitespace-nowrap`, so the
-                     wrapping corner needs an explicit cap: without max-w the hint
-                     sentence would set the popup width instead of wrapping. -->
-                <span
-                  class="flex min-w-0 max-w-[20rem] flex-1 flex-col items-start gap-0.5 whitespace-normal"
-                >
-                  <span>{option.label}</span>
-                  <span class="whitespace-normal text-[10.5px] leading-snug text-muted-foreground">
-                    {option.hint}
-                  </span>
-                </span>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
-      <div class="grid gap-1.5">
-        <Label for="r-retry">{t('virtualModels.form.retryCount')}</Label>
-        <Input id="r-retry" type="number" min="1" max="20" bind:value={form.retry_count} />
-      </div>
-      <div class="grid gap-1.5">
-        <Label for="r-policy">{t('virtualModels.form.retryPolicy')}</Label>
-        <Select.Root type="single" bind:value={form.retry_policy} items={retryPolicyItems}>
-          <Select.Trigger class="w-full" id="r-policy">
-            <Select.Value placeholder={retryPolicyItems[0]?.label} />
-          </Select.Trigger>
-          <Select.Content>
-            {#each retryPolicyItems as option (option.value)}
-              <Select.Item value={option.value} label={option.label}>
-                <span class="max-w-[20rem] whitespace-normal">{option.label}</span>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
-      <div class="grid gap-1.5">
-        <Label for="r-delay">{t('virtualModels.form.baseBackoff')}</Label>
-        <Input id="r-delay" type="number" min="0" bind:value={form.retry_delay_ms} />
-      </div>
-      <div class="grid gap-1.5">
-        <Label for="r-backoff">{t('virtualModels.form.maxBackoff')}</Label>
-        <Input id="r-backoff" type="number" min="0" bind:value={form.max_backoff_ms} />
+      </Label>
+      <Input
+        id="r-rules"
+        class="font-mono"
+        bind:value={form.rules}
+        placeholder={'model == "gpt-4o"'}
+      />
+      <div class="space-y-0.5 text-[10.5px] leading-relaxed text-muted-foreground">
+        <p>{t('routing.form.rulesVars')}</p>
+        <ul class="space-y-0.5 pl-3">
+          <li>
+            <code class="rounded bg-muted px-1 font-mono text-[10px]">provider</code>
+            {t('routing.form.rulesVarProvider')}
+          </li>
+          <li>
+            <code class="rounded bg-muted px-1 font-mono text-[10px]">model</code>
+            {t('routing.form.rulesVarModel')}
+          </li>
+          <li>
+            <code class="rounded bg-muted px-1 font-mono text-[10px]">api_schema</code>
+            {t('routing.form.rulesVarApiSchema')}
+          </li>
+        </ul>
+        <p>
+          {t('routing.form.rulesExamples')}
+          <code class="rounded bg-muted px-1 font-mono text-[10px]">model == "gpt-4o"</code>
+          <code class="rounded bg-muted px-1 font-mono text-[10px]"
+            >provider == "openai" && api_schema == "responses"</code
+          >
+        </p>
       </div>
     </div>
 
@@ -591,16 +475,7 @@
 
     <div class="space-y-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 class="text-xs font-semibold">{t('virtualModels.targets.title')}</h3>
-          <p class="mt-0.5 text-[10.5px] leading-relaxed text-muted-foreground">
-            {t('virtualModels.targets.descriptionPrefix')}<b class="text-foreground"
-              >{t('virtualModels.targets.descriptionBold')}</b
-            >{t('virtualModels.targets.descriptionMiddle')}
-            <span class="font-mono">chat.completions → responses → messages → interactions</span>
-            {t('virtualModels.targets.descriptionSuffix')}
-          </p>
-        </div>
+        <h3 class="text-xs font-semibold">{t('routing.targets.title')}</h3>
         <div class="flex items-center gap-1.5">
           <Button variant="outline" size="sm" onclick={() => addTarget('lb')}>
             <PlusIcon />
@@ -628,7 +503,7 @@
               size="xs"
               class="text-destructive hover:bg-destructive/10 hover:text-destructive"
               onclick={() => removeTarget(index)}
-              aria-label={t('virtualModels.target.deleteAria')}
+              aria-label={t('routing.target.deleteAria')}
             >
               <Trash2Icon />
             </Button>
@@ -637,7 +512,7 @@
           <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-[110px_1fr_1.3fr_90px]">
             <div class="grid gap-1">
               <Label for={`t-role-${index}`} class="text-[10px] text-muted-foreground"
-                >{t('virtualModels.target.role')}</Label
+                >{t('routing.target.role')}</Label
               >
               <Select.Root type="single" bind:value={target.role} items={targetRoleItems}>
                 <Select.Trigger class="w-full" id={`t-role-${index}`}>
@@ -654,7 +529,7 @@
             </div>
             <div class="grid gap-1">
               <Label for={`t-provider-${index}`} class="text-[10px] text-muted-foreground">
-                {t('virtualModels.target.provider')}
+                {t('routing.target.provider')}
               </Label>
               <Select.Root
                 type="single"
@@ -663,7 +538,7 @@
                 onValueChange={() => onProviderChange(index)}
               >
                 <Select.Trigger class="w-full" id={`t-provider-${index}`}>
-                  <Select.Value placeholder={t('virtualModels.target.selectProvider')} />
+                  <Select.Value placeholder={t('routing.target.selectProvider')} />
                 </Select.Trigger>
                 <Select.Content>
                   {#each providerItems as option (option.value)}
@@ -676,7 +551,7 @@
             </div>
             <div class="grid gap-1">
               <Label for={`t-model-${index}`} class="text-[10px] text-muted-foreground"
-                >{t('virtualModels.target.model')}</Label
+                >{t('routing.target.model')}</Label
               >
               <Select.Root
                 type="single"
@@ -684,7 +559,7 @@
                 items={targetModelItems}
               >
                 <Select.Trigger class="w-full" id={`t-model-${index}`}>
-                  <Select.Value placeholder={t('virtualModels.target.selectModel')} />
+                  <Select.Value placeholder={t('routing.target.selectModel')} />
                 </Select.Trigger>
                 <Select.Content>
                   {#each targetModelItems as option (option.value)}
@@ -697,38 +572,17 @@
             </div>
             <div class="grid gap-1">
               <Label for={`t-weight-${index}`} class="text-[10px] text-muted-foreground"
-                >{t('virtualModels.target.weight')}</Label
+                >{t('routing.target.weight')}</Label
               >
               <Input id={`t-weight-${index}`} type="number" min="1" bind:value={target.weight} />
             </div>
           </div>
 
-          <div class="space-y-1">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[10px] uppercase tracking-wide text-muted-foreground">
-                {t('virtualModels.target.upstreamProtocol')}
-              </span>
-              {#each supportedProtocols(target) as name, i (name)}
-                <StatusBadge tone={i === 0 ? 'info' : 'neutral'}>{apiSchemaLabel(name)}</StatusBadge>
-              {/each}
-              {#if !supportedProtocols(target).length}
-                <span class="text-[10px] text-muted-foreground"
-                  >{t('virtualModels.target.inheritProtocol')}</span
-                >
-              {/if}
-              <span class="text-[10px] text-muted-foreground"
-                >{t('virtualModels.target.autoProtocol')}</span
-              >
+          {#if target.provider_id && !modelsFor(target.provider_id).length}
+            <div class="text-[10px] text-amber-600 dark:text-amber-400">
+              {t('routing.target.noModels')}
             </div>
-            <div class="truncate font-mono text-[10px] text-muted-foreground">
-              {t('virtualModels.target.endpoint')}: {targetEndpointHint(target)}
-            </div>
-            {#if target.provider_id && !modelsFor(target.provider_id).length}
-              <div class="text-[10px] text-amber-600 dark:text-amber-400">
-                {t('virtualModels.target.noModels')}
-              </div>
-            {/if}
-          </div>
+          {/if}
         </div>
       {/each}
     </div>
@@ -752,9 +606,9 @@
 
 <ConfirmDialog
   bind:open={() => !!deleteTarget, (value) => !value && (deleteTarget = null)}
-  title={t('virtualModels.delete.title')}
-  description={t('virtualModels.delete.description', {
-    name: deleteTarget?.virtual_model || ''
+  title={t('routing.delete.title')}
+  description={t('routing.delete.description', {
+    name: deleteTarget?.name || ''
   })}
   busy={deleting}
   onconfirm={remove}

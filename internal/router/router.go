@@ -1,11 +1,14 @@
-// Package router resolves virtual models to weighted upstream targets and
-// executes retry/fallback policies.
+// Package router resolves routing rules to weighted upstream targets and
+// executes them: healthy LB targets in weighted random order, then ordered
+// fallbacks, in a single pass. Retries are a provider-level concern handled by
+// the upstream client, not here.
 package router
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"sort"
 	"time"
@@ -23,9 +26,8 @@ type AttemptOutcome struct {
 }
 
 type AttemptLog struct {
-	Target     store.VirtualModelTarget
+	Target     store.RoutingTarget
 	Attempt    int
-	Cycle      int
 	Latency    time.Duration
 	StatusCode int
 	Error      string
@@ -33,14 +35,14 @@ type AttemptLog struct {
 }
 
 type ExecutionResult struct {
-	Target       store.VirtualModelTarget
+	Target       store.RoutingTarget
 	Attempts     []AttemptLog
 	FallbackUsed bool
 	Err          error
 	StatusCode   int
 }
 
-type Executor func(ctx context.Context, target store.VirtualModelTarget) AttemptOutcome
+type Executor func(ctx context.Context, target store.RoutingTarget) AttemptOutcome
 
 type Runner struct {
 	Rand *rand.Rand
@@ -51,8 +53,8 @@ func NewRunner() *Runner {
 }
 
 // BuildRoutes separates enabled targets into healthy LBs and ordered fallbacks.
-func BuildRoutes(vm store.VirtualModel) (lb, fallback []store.VirtualModelTarget) {
-	for _, t := range vm.Targets {
+func BuildRoutes(routing store.Routing) (lb, fallback []store.RoutingTarget) {
+	for _, t := range routing.Targets {
 		if !t.Enabled {
 			continue
 		}
@@ -78,14 +80,14 @@ func BuildRoutes(vm store.VirtualModel) (lb, fallback []store.VirtualModelTarget
 }
 
 // WeightedOrder returns a random weighted permutation of targets.
-func (r *Runner) WeightedOrder(targets []store.VirtualModelTarget) []store.VirtualModelTarget {
-	out := append([]store.VirtualModelTarget(nil), targets...)
+func (r *Runner) WeightedOrder(targets []store.RoutingTarget) []store.RoutingTarget {
+	out := append([]store.RoutingTarget(nil), targets...)
 	if len(out) <= 1 {
 		return out
 	}
 	// Exponential race: key = -ln(U)/weight; smaller key wins.
 	type scored struct {
-		t   store.VirtualModelTarget
+		t   store.RoutingTarget
 		key float64
 	}
 	scoredTargets := make([]scored, 0, len(out))
@@ -98,7 +100,7 @@ func (r *Runner) WeightedOrder(targets []store.VirtualModelTarget) []store.Virtu
 		if u <= 0 {
 			u = 1e-12
 		}
-		scoredTargets = append(scoredTargets, scored{t: t, key: -log(u) / w})
+		scoredTargets = append(scoredTargets, scored{t: t, key: -math.Log(u) / w})
 	}
 	sort.SliceStable(scoredTargets, func(i, j int) bool { return scoredTargets[i].key < scoredTargets[j].key })
 	for i := range scoredTargets {
@@ -107,40 +109,34 @@ func (r *Runner) WeightedOrder(targets []store.VirtualModelTarget) []store.Virtu
 	return out
 }
 
-// Execute runs the configured retry and fallback policy.
-func (r *Runner) Execute(ctx context.Context, vm store.VirtualModel, exec Executor) ExecutionResult {
-	lb, fallback := BuildRoutes(vm)
+// Execute tries each target once: the healthy LB targets in weighted random
+// order, then the fallback targets in priority order. A non-retryable failure
+// (e.g. a 4xx from the upstream) stops the walk immediately; retryable failures
+// move on to the next target. Provider-level retries happen inside exec.
+func (r *Runner) Execute(ctx context.Context, routing store.Routing, exec Executor) ExecutionResult {
+	lb, fallback := BuildRoutes(routing)
 	res := ExecutionResult{StatusCode: 502}
 	if len(lb) == 0 && len(fallback) == 0 {
 		res.Err = ErrNoHealthyRoute
 		return res
 	}
+	order := r.WeightedOrder(lb)
+	order = append(order, fallback...)
 
-	retries := vm.RetryCount
-	if retries < 1 {
-		retries = 1
-	}
-	baseDelay := time.Duration(vm.RetryDelayMS) * time.Millisecond
-	maxBackoff := time.Duration(vm.MaxBackoffMS) * time.Millisecond
-	if maxBackoff <= 0 {
-		maxBackoff = 5 * time.Second
-	}
-
-	attemptNo := 0
-	runOne := func(t store.VirtualModelTarget, cycle int, fallbackRoute bool) bool {
+	for i, t := range order {
 		if err := ctx.Err(); err != nil {
 			res.Err = err
-			return true
+			return res
 		}
-		attemptNo++
+		isFallback := t.Role == store.RoleFallback
 		start := time.Now()
 		outcome := exec(ctx, t)
-		if fallbackRoute {
+		if isFallback {
 			res.FallbackUsed = true
 		}
 		entry := AttemptLog{
-			Target: t, Attempt: attemptNo, Cycle: cycle,
-			Latency: time.Since(start), StatusCode: outcome.StatusCode, Fallback: fallbackRoute,
+			Target: t, Attempt: i + 1,
+			Latency: time.Since(start), StatusCode: outcome.StatusCode, Fallback: isFallback,
 		}
 		if outcome.Err != nil {
 			entry.Error = outcome.Err.Error()
@@ -150,85 +146,18 @@ func (r *Runner) Execute(ctx context.Context, vm store.VirtualModel, exec Execut
 		if outcome.Success {
 			res.Target = t
 			res.Err = nil
-			return true
+			return res
 		}
 		res.Err = outcome.Err
 		if res.Err == nil {
 			res.Err = fmt.Errorf("upstream returned status %d", outcome.StatusCode)
 		}
 		if !outcome.Retryable {
-			return true
-		}
-		return false
-	}
-
-	delayFor := func(attempt int) {
-		if baseDelay <= 0 {
-			return
-		}
-		d := baseDelay
-		if vm.RetryPolicy == "exponential" && attempt > 1 {
-			d = baseDelay * time.Duration(1<<min(attempt-1, 16))
-		}
-		if d > maxBackoff {
-			d = maxBackoff
-		}
-		timer := time.NewTimer(d)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-		case <-timer.C:
-		}
-	}
-
-	switch vm.FallbackPolicy {
-	case "retry-first":
-		all := append(append([]store.VirtualModelTarget{}, r.WeightedOrder(lb)...), fallback...)
-		if len(lb) == 0 {
-			all = fallback
-		}
-		for _, t := range all {
-			isFallback := t.Role == store.RoleFallback
-			for i := 0; i < retries; i++ {
-				if runOne(t, i+1, isFallback) {
-					return res
-				}
-				if i < retries-1 {
-					delayFor(i + 1)
-				}
-			}
-		}
-	default: // fallback-first: provider1, provider2, ..., fallback, repeated retryCount cycles
-		for cycle := 1; cycle <= retries; cycle++ {
-			order := r.WeightedOrder(lb)
-			order = append(order, fallback...)
-			if len(lb) == 0 {
-				order = fallback
-			}
-			for i, t := range order {
-				if runOne(t, cycle, t.Role == store.RoleFallback) {
-					return res
-				}
-				if i < len(order)-1 {
-					delayFor(cycle)
-				}
-			}
+			return res
 		}
 	}
 	if res.Err == nil {
 		res.Err = errors.New("all attempts failed")
 	}
 	return res
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func log(v float64) float64 {
-	// avoid importing math solely for Log? keep math import explicit below.
-	return mathLog(v)
 }

@@ -72,10 +72,10 @@ func (s *Server) Handler() http.Handler {
 	r.HandleFunc("/v1/interactions", s.gateway.Gateway("interactions"))
 
 	s.admin.Routes(r)
-	// The console page used to live at /routing. Redirect old bookmarks to the
-	// renamed page; the console itself is a client-side SPA underneath.
-	r.Handle("/routing", s.redirectToVirtualModels())
-	r.Handle("/routing/*", s.redirectToVirtualModels())
+	// The console page briefly lived at /virtual-models. Redirect old bookmarks
+	// to /routing; the console itself is a client-side SPA underneath.
+	r.Handle("/virtual-models", s.redirectToRouting())
+	r.Handle("/virtual-models/*", s.redirectToRouting())
 	r.NotFound(s.serveFrontend)
 	return r
 }
@@ -143,11 +143,11 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-// redirectToVirtualModels permanently moves the legacy "/routing" console URL to
-// the renamed "/virtual-models" page.
-func (s *Server) redirectToVirtualModels() http.HandlerFunc {
+// redirectToRouting permanently moves the legacy "/virtual-models" console URL
+// to the "/routing" page.
+func (s *Server) redirectToRouting() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		target := "/virtual-models" + strings.TrimPrefix(r.URL.Path, "/routing")
+		target := "/routing" + strings.TrimPrefix(r.URL.Path, "/virtual-models")
 		if r.URL.RawQuery != "" {
 			target += "?" + r.URL.RawQuery
 		}

@@ -160,28 +160,6 @@ func ChooseUpstreamAPIType(schema APISchema, inbound string) string {
 	return supported[0]
 }
 
-// UnionAPISchemas merges effective schemas: a protocol is enabled when any
-// input enables it, and takes the endpoint of the first input that enables it.
-// It answers "can this virtual model serve protocol X?" across all its targets.
-func UnionAPISchemas(schemas []APISchema) APISchema {
-	out := make(APISchema, len(DefaultProtocols()))
-	for _, name := range DefaultProtocols() {
-		out[name] = APISchemaEntry{}
-	}
-	for _, schema := range schemas {
-		for name, entry := range schema {
-			if !entry.Enabled {
-				continue
-			}
-			current := out[name]
-			if !current.Enabled {
-				out[name] = APISchemaEntry{Enabled: true, Endpoint: entry.Endpoint}
-			}
-		}
-	}
-	return out
-}
-
 // marshalAPISchema encodes a schema for a JSONB column.
 func marshalAPISchema(schema APISchema) []byte {
 	if len(schema) == 0 {
@@ -461,7 +439,7 @@ func (s *Store) ResolveTarget(ctx context.Context, targetID, inboundAPIType stri
 	var modelSchemaRaw []byte
 	var tiersRaw []byte
 	err := s.pool.QueryRow(ctx, `
-SELECT t.id, t.virtual_model_id, t.role, p.id, p.name, p.base_url, p.auth_type,
+SELECT t.id, t.routing_id, t.role, p.id, p.name, p.base_url, p.auth_type,
        p.api_key_ciphertext, p.headers, p.timeout_ms, t.upstream_model,
        t.weight, t.priority,
        COALESCE(pm.cost_currency,'USD'), COALESCE(pm.cost_input,0)::float8,
@@ -472,12 +450,12 @@ SELECT t.id, t.virtual_model_id, t.role, p.id, p.name, p.base_url, p.auth_type,
        p.proxy_type, p.proxy_url, p.proxy_username, p.proxy_password_ciphertext,
        p.retry_count, p.retry_backoff, p.retry_initial_ms, p.retry_max_ms,
        p.retry_linear_interval_ms
-FROM virtual_model_targets t
+FROM routing_targets t
 JOIN providers p ON p.id=t.provider_id
 LEFT JOIN provider_models pm ON pm.id=t.provider_model_id
 WHERE t.id=$1 AND t.enabled=TRUE AND p.enabled=TRUE
   AND (t.provider_model_id IS NULL OR pm.enabled=TRUE)`, targetID).Scan(
-		&t.TargetID, &t.VirtualModelID, &t.Role, &t.ProviderID, &t.ProviderName, &t.BaseURL,
+		&t.TargetID, &t.RoutingID, &t.Role, &t.ProviderID, &t.ProviderName, &t.BaseURL,
 		&t.AuthType, &ct, &headers, &t.TimeoutMS, &t.UpstreamModel,
 		&t.Weight, &t.Priority,
 		&t.Cost.Currency, &t.Cost.Input, &t.Cost.Output,

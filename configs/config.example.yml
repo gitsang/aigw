@@ -22,8 +22,8 @@ health:
   timeout: 10s
   concurrency: 8
 
-# Per-request gateway limits. Retry/fallback policy is configured per virtual
-# model in the console, not here.
+# Per-request gateway limits. Routing rules and target fallbacks are configured
+# on the console's Routing page; retries are configured per provider.
 gateway:
   request_timeout: 120s
   max_body_bytes: 33554432

@@ -196,19 +196,6 @@ func TestNormalizeAPISchema(t *testing.T) {
 	}
 }
 
-func TestUnionAPISchemas(t *testing.T) {
-	got := UnionAPISchemas([]APISchema{
-		schema([]string{APIChatCompletions}, nil),
-		schema([]string{APIMessages}, map[string]string{APIMessages: "/custom/messages"}),
-	})
-	if enabled := got.Protocols(); !equalStrings(enabled, []string{APIChatCompletions, APIMessages}) {
-		t.Fatalf("enabled=%v", enabled)
-	}
-	if got[APIMessages].Endpoint != "/custom/messages" {
-		t.Fatalf("endpoint should come from the enabling target, got %q", got[APIMessages].Endpoint)
-	}
-}
-
 func TestDefaultEndpoint(t *testing.T) {
 	tests := map[string]string{
 		APIChatCompletions: "/v1/chat/completions",

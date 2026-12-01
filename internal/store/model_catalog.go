@@ -10,15 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Model catalog entry kinds.
-const (
-	ModelKindVirtualModel = "virtual_model"
-	ModelKindProvider     = "provider"
-)
+// ModelKindProvider marks a catalog entry backed by a provider model.
+const ModelKindProvider = "provider"
 
-// ModelEntry is one model exposed by the gateway: either a virtual model
-// (a public model name backed by routing targets), or an upstream model
-// reachable as "{providerId}/{modelId}".
+// ModelEntry is one provider model exposed by the gateway, reachable as
+// "{providerId}/{modelId}".
 type ModelEntry struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -29,12 +25,6 @@ type ModelEntry struct {
 	APISchema APISchema `json:"api_schema"`
 	CreatedAt time.Time `json:"created_at"`
 
-	// Virtual model entry (kind = virtual_model).
-	VirtualModelID   string `json:"virtual_model_id,omitempty"`
-	VirtualModelName string `json:"virtual_model_name,omitempty"`
-	TargetCount      int    `json:"target_count,omitempty"`
-
-	// Provider backed model (kind = provider).
 	ProviderID      string     `json:"provider_id,omitempty"`
 	ProviderSlug    string     `json:"provider_slug,omitempty"`
 	ProviderName    string     `json:"provider_name,omitempty"`
@@ -75,84 +65,10 @@ func providerModelName(providerName, displayName, modelID string) string {
 	return providerName + "/" + name
 }
 
-// ListModelCatalog returns every model the gateway can serve: virtual models
-// first, then each provider's models ordered by provider and model id.
+// ListModelCatalog returns every provider model the gateway can serve, ordered
+// by provider and model id.
 func (s *Store) ListModelCatalog(ctx context.Context) ([]ModelEntry, error) {
-	out, err := s.listVirtualModelEntries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	providerEntries, err := s.listProviderModelEntries(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return append(out, providerEntries...), nil
-}
-
-func (s *Store) listVirtualModelEntries(ctx context.Context) ([]ModelEntry, error) {
-	// A virtual model declares no protocols of its own: whatever a client sends
-	// is accepted, and each target negotiates its upstream protocol. The catalog
-	// therefore reports the union of the protocols its enabled targets can
-	// speak, with each endpoint taken from the first target that speaks it.
-	rows, err := s.pool.Query(ctx, `
-SELECT r.id, r.name, r.virtual_model, r.enabled, r.created_at,
-       (SELECT COUNT(*) FROM virtual_model_targets t WHERE t.virtual_model_id = r.id)
-FROM virtual_models r ORDER BY r.created_at ASC, r.virtual_model ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := make([]ModelEntry, 0)
-	for rows.Next() {
-		e := ModelEntry{Kind: ModelKindVirtualModel}
-		if err := rows.Scan(&e.VirtualModelID, &e.VirtualModelName, &e.ID, &e.Enabled,
-			&e.CreatedAt, &e.TargetCount); err != nil {
-			return nil, err
-		}
-		e.Name = e.ID
-		out = append(out, e)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(out) == 0 {
-		return out, nil
-	}
-	schemas, err := s.virtualModelTargetSchemas(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out {
-		out[i].APISchema = UnionAPISchemas(schemas[out[i].VirtualModelID])
-	}
-	return out, nil
-}
-
-// virtualModelTargetSchemas loads the effective schema of every enabled target,
-// grouped by virtual model.
-func (s *Store) virtualModelTargetSchemas(ctx context.Context) (map[string][]APISchema, error) {
-	rows, err := s.pool.Query(ctx, `
-SELECT t.virtual_model_id, COALESCE(pm.api_schema,'{}'::jsonb), p.api_schema
-FROM virtual_model_targets t
-JOIN providers p ON p.id = t.provider_id
-LEFT JOIN provider_models pm ON pm.id = t.provider_model_id
-WHERE t.enabled = TRUE AND p.enabled = TRUE
-  AND (t.provider_model_id IS NULL OR pm.enabled = TRUE)`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string][]APISchema{}
-	for rows.Next() {
-		var virtualModelID string
-		var modelRaw, providerRaw []byte
-		if err := rows.Scan(&virtualModelID, &modelRaw, &providerRaw); err != nil {
-			return nil, err
-		}
-		schema := ResolveAPISchema(decodeAPISchema(modelRaw), decodeAPISchema(providerRaw))
-		out[virtualModelID] = append(out[virtualModelID], schema)
-	}
-	return out, rows.Err()
+	return s.listProviderModelEntries(ctx)
 }
 
 func (s *Store) listProviderModelEntries(ctx context.Context) ([]ModelEntry, error) {
@@ -287,9 +203,8 @@ func matchProviderModel(candidates []ModelMatch, query string) (ModelMatch, bool
 }
 
 // ResolveModelTarget loads one provider model as a standalone runtime target.
-// It lets the gateway dispatch a request to a matched model without a
-// virtual model; provider-level protocol, path, retry and proxy settings still
-// apply.
+// It lets the gateway dispatch a request to a matched model without a routing;
+// provider-level protocol, path, retry and proxy settings still apply.
 func (s *Store) ResolveModelTarget(ctx context.Context, providerModelID, inboundAPIType string) (RuntimeTarget, error) {
 	var t RuntimeTarget
 	var apiKeyCT, proxyCT string

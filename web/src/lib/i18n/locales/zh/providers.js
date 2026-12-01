@@ -34,7 +34,7 @@ export default {
     models: '模型'
   },
   empty: {
-    noProvidersDescription: '先添加一个上游服务，再配置模型与虚拟模型。',
+    noProvidersDescription: '先添加一个上游服务，再配置模型与 Routing。',
     selectTitle: '选择左侧 Provider',
     selectDescription: '或者新建一个上游服务。'
   },
@@ -72,7 +72,7 @@ export default {
     timeout: '请求超时 (ms)',
     timeoutHint: '{duration} · 单次上游调用上限',
     retryTitle: '重试规则',
-    retryDescription: 'Provider 级重试；设为 0 时仅由虚拟模型的重试策略控制。',
+    retryDescription: 'Provider 级重试；设为 0 时每次尝试只调用该上游一次。',
     attempts: '共 {count} 次尝试',
     retryDisabled: '未启用',
     retryCount: '重试次数',
@@ -117,7 +117,7 @@ export default {
   delete: {
     title: '删除 Provider',
     description:
-      '确定删除 {name}？其下模型会一并删除，被虚拟模型的 target 引用时会阻止删除。',
+      '确定删除 {name}？其下模型会一并删除，被 Routing 的 target 引用时会阻止删除。',
   },
   duration: {
     minutes: '{value} 分钟'

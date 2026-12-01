@@ -123,7 +123,7 @@
             <code class="rounded bg-background px-1 font-mono text-[10.5px]"
               >deepseek/deepseek-flash</code
             >
-            {t('settings.example.withoutVirtualModel')}
+            {t('settings.example.withoutRouting')}
           </li>
           <li class="pl-4">
             {t('settings.example.step1')}
@@ -145,7 +145,7 @@
       <Alert>
         <LayersIcon />
         <AlertDescription>
-          {t('settings.note')}<span class="font-mono">virtual_model_name</span>{t(
+          {t('settings.note')}<span class="font-mono">routing_name</span>{t(
             'settings.noteKey'
           )}<span class="font-mono">auto-match</span>{t('settings.noteTail')}
         </AlertDescription>
