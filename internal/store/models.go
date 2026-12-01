@@ -128,11 +128,17 @@ type TargetHealth struct {
 
 // Routing is a routing rule: a CEL expression over the inbound request selects
 // the ordered set of upstream targets that serves it.
+//
+// Priority orders rule matching: higher values are evaluated first, ties break
+// by creation order. It defaults to the length of the rules expression, so more
+// specific rules naturally win over shorter ones and an empty catch-all (0)
+// matches last.
 type Routing struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"` // required, unique
 	Description string          `json:"description"`
 	Rules       string          `json:"rules"` // CEL, "" = match all
+	Priority    int             `json:"priority"`
 	Enabled     bool            `json:"enabled"`
 	Targets     []RoutingTarget `json:"targets"`
 	CreatedAt   time.Time       `json:"created_at"`
@@ -140,11 +146,13 @@ type Routing struct {
 }
 
 type RoutingInput struct {
-	Name        string               `json:"name"`
-	Description string               `json:"description"`
-	Rules       string               `json:"rules"`
-	Enabled     *bool                `json:"enabled"`
-	Targets     []RoutingTargetInput `json:"targets"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Rules       string `json:"rules"`
+	// Priority is optional: nil (or omitted) defaults to len(Rules).
+	Priority *int                 `json:"priority"`
+	Enabled  *bool                `json:"enabled"`
+	Targets  []RoutingTargetInput `json:"targets"`
 }
 
 type RoutingTargetInput struct {

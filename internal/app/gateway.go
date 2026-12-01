@@ -203,8 +203,10 @@ func splitRequestedModel(requested string) (provider, model string) {
 
 // resolveRouting picks the routing rule that serves a request. The requested
 // model is split into provider / model id, then every enabled routing is
-// evaluated in creation order against {provider, model, api_schema}; the first
-// match wins. An empty rules expression matches everything.
+// evaluated in priority order (higher first, ties by creation order — the
+// order ListRoutings returns) against {provider, model, api_schema}; the first
+// match wins. An empty rules expression matches everything, and its default
+// priority of 0 makes such catch-alls match last.
 //
 // When no routing matches, the optional auto model matching fallback dispatches
 // the request to the first provider model whose public id contains the requested

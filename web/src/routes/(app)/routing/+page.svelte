@@ -41,6 +41,9 @@
     name: '',
     description: '',
     rules: '',
+    // null = let the backend default it to len(rules); a number is an explicit
+    // override. Higher priority matches first.
+    priority: null,
     enabled: true,
     targets: [blankTarget('lb'), blankTarget('fallback')]
   });
@@ -118,6 +121,7 @@
       name: routing.name,
       description: routing.description || '',
       rules: routing.rules || '',
+      priority: routing.priority ?? null,
       enabled: routing.enabled,
       targets: routing.targets.map((target) => ({
         id: target.id,
@@ -188,7 +192,18 @@
     }
     saving = true;
     try {
-      const payload = { ...form, targets: form.targets.map((target) => ({ ...target })) };
+      // An empty priority input stays null so the backend applies len(rules).
+      const priority =
+        form.priority === null || form.priority === '' ? null : Number(form.priority);
+      if (priority !== null && !Number.isInteger(priority)) {
+        saving = false;
+        return toast.error(t('routing.toast.priorityInvalid'));
+      }
+      const payload = {
+        ...form,
+        priority,
+        targets: form.targets.map((target) => ({ ...target }))
+      };
       if (editingId) {
         await api(`/api/admin/routings/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
       } else {
@@ -291,6 +306,9 @@
                 </StatusBadge>
                 <StatusBadge tone="neutral">
                   {t('routing.card.targets', { count: routing.targets.length })}
+                </StatusBadge>
+                <StatusBadge tone="info">
+                  {t('routing.card.priority', { value: routing.priority ?? 0 })}
                 </StatusBadge>
               </div>
               <div class="truncate text-[11px]">
@@ -469,6 +487,25 @@
           >
         </p>
       </div>
+    </div>
+
+    <div class="grid gap-1.5 sm:max-w-xs">
+      <Label for="r-priority">
+        {t('routing.form.priority')}
+        <span class="text-[10px] font-normal text-muted-foreground"
+          >{t('routing.form.priorityHint')}</span
+        >
+      </Label>
+      <Input
+        id="r-priority"
+        type="number"
+        step="1"
+        bind:value={form.priority}
+        placeholder={String(form.rules?.trim().length ?? 0)}
+      />
+      <p class="text-[10.5px] leading-relaxed text-muted-foreground">
+        {t('routing.form.priorityHelp')}
+      </p>
     </div>
 
     <Separator />

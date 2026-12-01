@@ -23,15 +23,17 @@ SvelteKit management console.
     untouched; otherwise the gateway falls back to `chat.completions`, `responses`,
     `messages`, then `interactions`.
 - **Routing** (CEL rules)
-  - Each routing has `enabled`, `name`, `description`, `rules` and `targets`
-    (edited on the console's **Routing** page).
+  - Each routing has `enabled`, `name`, `description`, `rules`, `priority` and
+    `targets` (edited on the console's **Routing** page).
   - `rules` is a [CEL](https://cel.dev) expression over three string variables:
     `provider`, `model` and `api_schema`. The requested model is split at the
     first `/` into provider and model id; `api_schema` is the inbound protocol
     (`chat.completions`, `responses`, `messages`, `interactions`). An empty
     expression matches every request.
-  - Routings are evaluated in creation order; the first match wins and its
-    targets serve the request.
+  - Routings are evaluated by `priority`, higher first (ties by creation
+    order); the first match wins and its targets serve the request. Priority
+    defaults to `len(rules)`, so longer, more specific rules naturally win and
+    an empty catch-all (0) matches last; it can also be set explicitly.
   - Two target roles only: weighted **LB** across healthy targets (smooth
     exponential-race weighted shuffle) and ordered **fallback** targets used
     when the LB targets are unhealthy/failing. One pass, no routing-level
@@ -240,16 +242,18 @@ per target and never per routing rule:
    may override the provider's `api_schema` (per protocol `enabled` and `endpoint`)
    and carries its own **input/output price per 1M tokens** used for cost accounting.
 3. **Routing** — the console's **Routing** page edits routing rules: a name, an
-   optional description, a CEL `rules` expression and a target set (provider +
-   one of its models, role LB/fallback, weight and priority). Routing accepts
+   optional description, a CEL `rules` expression, a matching `priority`
+   (optional, defaults to the rule length) and a target set (provider + one of
+   its models, role LB/fallback, weight and target priority). Routing accepts
    **every** entry protocol; nothing about protocols is configured there.
 
 Resolution rules for an inbound request:
 
 - The requested `model` is split at the first `/`: the prefix is the provider
   (empty when there is no slash), the remainder is the model id. Routing rules
-  are evaluated in creation order against `{provider, model, api_schema}`; the
-  first match serves the request through its targets. With no match and auto
+  are evaluated by priority (higher first, ties by creation order) against
+  `{provider, model, api_schema}`; the first match serves the request through
+  its targets. With no match and auto
   model matching enabled, the request goes to the first provider model whose
   `{providerId}/{modelId}` id contains the requested name (case-insensitive).
 - Protocol conversion is **global**, resolved per target from the destination
@@ -311,7 +315,7 @@ the endpoints then return `503`.
 fallback maps to one routing rule:
 
 - Name: `deepseek-flash-lb`
-- Rules: `model == "deepseek-flash"`
+- Rules: `model == "deepseek-flash"` (priority defaults to 25, the rule length)
 - LB target A: provider1 → model `deepseek/deepseek-flash`, weight 50
 - LB target B: provider2 → model `deepseek/deepseek-flash`, weight 50
 - Fallback target: provider3 → model `deepseek/deepseek-v4-flash`
@@ -335,8 +339,9 @@ api_schema == "messages"                      // Anthropic-entry traffic
 provider == "" && model == "deepseek-flash"   // bare model name only
 ```
 
-An empty rules field matches every request — useful as a catch-all routing
-placed after more specific ones (evaluation order is creation order).
+An empty rules field matches every request — useful as a catch-all routing.
+Its default priority of 0 makes it match after any rule-bearing routing; set
+`priority` explicitly to override the length-based default.
 
 ## Google Gemini (Interactions API)
 

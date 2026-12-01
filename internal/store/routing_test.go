@@ -65,6 +65,9 @@ func TestRoutingCRUD(t *testing.T) {
 	if r.Rules != `provider == "openai" && model.startsWith("gpt")` {
 		t.Fatalf("rules must be trimmed: %q", r.Rules)
 	}
+	if r.Priority != len(r.Rules) {
+		t.Fatalf("omitted priority must default to len(rules)=%d, got %d", len(r.Rules), r.Priority)
+	}
 	if len(r.Targets) != 2 {
 		t.Fatalf("want 2 targets, got %+v", r.Targets)
 	}
@@ -108,6 +111,17 @@ func TestRoutingCRUD(t *testing.T) {
 	if updated.Name != "crud renamed" || updated.Rules != "" || len(updated.Targets) != 1 {
 		t.Fatalf("update did not apply: %+v", updated)
 	}
+	if updated.Priority != 0 {
+		t.Fatalf("cleared rules must reset the default priority to 0, got %d", updated.Priority)
+	}
+
+	// Explicit priority overrides the default and survives updates.
+	explicit := 500
+	in.Priority = &explicit
+	updated, err = st.UpdateRouting(ctx, r.ID, in)
+	if err != nil || updated.Priority != 500 {
+		t.Fatalf("explicit priority did not apply: %+v %v", updated, err)
+	}
 
 	// ResolveTarget keeps the routing linkage and resolves the protocol.
 	rt, err := st.ResolveTarget(ctx, updated.Targets[0].ID, APIChatCompletions)
@@ -145,6 +159,57 @@ func TestRoutingCRUD(t *testing.T) {
 	}
 	if err := st.DeleteRouting(ctx, r.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("double delete: want ErrNotFound, got %v", err)
+	}
+}
+
+func TestRoutingPriorityOrder(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+
+	provider, err := st.CreateProvider(ctx, ProviderInput{
+		Name: "routing-priority-provider", BaseURL: "https://example.invalid",
+	})
+	if err != nil {
+		t.Fatalf("create provider: %v", err)
+	}
+	t.Cleanup(func() { _ = st.DeleteProvider(ctx, provider.ID) })
+	target := []RoutingTargetInput{{Role: RoleLB, ProviderID: provider.ID, UpstreamModel: "m", Weight: 1}}
+
+	mk := func(name, expr string, priority *int) Routing {
+		r, err := st.CreateRouting(ctx, RoutingInput{Name: name, Rules: expr, Priority: priority, Targets: target})
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		t.Cleanup(func() { _ = st.DeleteRouting(ctx, r.ID) })
+		return r
+	}
+	// Created first but must match last: empty catch-all defaults to 0.
+	catchAll := mk("prio-catch-all", "", nil)
+	short := mk("prio-short", `model == "x"`, nil)
+	long := mk("prio-long", `provider == "p" && model == "x" && api_schema == "responses"`, nil)
+	// Explicit low priority sorts below the catch-all despite a long rule.
+	low := -5
+	explicit := mk("prio-explicit", `model == "explicit-long-expression"`, &low)
+
+	list, err := st.ListRoutings(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var order []string
+	for _, r := range list {
+		switch r.ID {
+		case catchAll.ID, short.ID, long.ID, explicit.ID:
+			order = append(order, r.Name)
+		}
+	}
+	want := []string{"prio-long", "prio-short", "prio-catch-all", "prio-explicit"}
+	if len(order) != len(want) {
+		t.Fatalf("missing routings in list: %v", order)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("matching order = %v, want %v", order, want)
+		}
 	}
 }
 

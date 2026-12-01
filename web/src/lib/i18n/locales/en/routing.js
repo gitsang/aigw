@@ -3,7 +3,7 @@ export default {
   title: 'Routing · aigw',
   heading: 'Routing',
   description:
-    'CEL rules match the requested model; the first matching routing wins and dispatches to its targets: weighted LB first, then fallback by priority. Health checks run every minute; unhealthy LB targets are removed automatically, and the fallback target is used when all of them are offline.',
+    'CEL rules match the requested model; routings are evaluated by priority (higher first, ties by creation order) and the first match dispatches to its targets: weighted LB first, then fallback by priority. Health checks run every minute; unhealthy LB targets are removed automatically, and the fallback target is used when all of them are offline.',
   action: {
     create: 'Add routing',
     createEmpty: 'Create routing'
@@ -24,6 +24,7 @@ export default {
   card: {
     matchAll: 'Empty rules — matches all requests',
     targets: '{count} targets',
+    priority: 'Priority {value}',
     targets_one: '{count} target'
   },
   column: {
@@ -67,7 +68,10 @@ export default {
     rulesVarProvider: '— prefix of the requested model before the first "/", empty if there is no slash',
     rulesVarModel: '— the remainder after the first "/" (the whole string if there is no slash)',
     rulesVarApiSchema: '— inbound protocol id, e.g. chat.completions',
-    rulesExamples: 'Examples:'
+    rulesExamples: 'Examples:',
+    priority: 'Priority',
+    priorityHint: '(optional, defaults to the rule length)',
+    priorityHelp: 'Higher priority matches first; ties break by creation order. Leave empty to use len(rules), so longer, more specific rules win and an empty catch-all matches last.'
   },
   targets: {
     title: 'Targets'
@@ -77,6 +81,7 @@ export default {
     nameRequired: 'Enter a name',
     targetRequired: 'Configure at least one target',
     targetIncomplete: 'Every target needs a provider and a model',
+    priorityInvalid: 'Priority must be an integer',
     created: 'Routing created',
     updated: 'Routing updated',
     deleted: 'Routing deleted'

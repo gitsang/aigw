@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS routings (
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     rules TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 0,
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -153,6 +154,11 @@ CREATE TABLE IF NOT EXISTS routings (
 
 ALTER TABLE routings ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 ALTER TABLE routings ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
+-- Matching priority: higher values are evaluated first (ties by creation
+-- order). The column arrives with default 0; rows still at 0 are seeded with
+-- the length of their rules expression, the same default the API applies when
+-- priority is omitted. Runs after the legacy-rules backfill below.
+ALTER TABLE routings ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
 
 -- A legacy virtual model matched requests by its public model name. Preserve
 -- that behavior as an equivalent CEL rule before retiring the column; escape
@@ -176,6 +182,7 @@ ALTER TABLE routings DROP COLUMN IF EXISTS fallback_policy;
 ALTER TABLE routings DROP COLUMN IF EXISTS retry_delay_ms;
 ALTER TABLE routings DROP COLUMN IF EXISTS max_backoff_ms;
 ALTER TABLE routings DROP COLUMN IF EXISTS api_types;
+UPDATE routings SET priority = length(rules) WHERE priority = 0 AND rules <> '';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_routings_name ON routings(name);
 
 CREATE TABLE IF NOT EXISTS routing_targets (

@@ -3,7 +3,7 @@ export default {
   title: 'Routing · aigw',
   heading: 'Routing',
   description:
-    'CEL 规则匹配请求的 model，按创建顺序第一个命中的 routing 生效：先按权重 LB，再按 priority 依次 fallback。健康检查每分钟执行，不健康的 LB 自动移出，全部下线时使用 fallback。',
+    'CEL 规则匹配请求的 model，按 priority 从高到低依次匹配（相同则按创建顺序），第一个命中的 routing 生效：先按权重 LB，再按 priority 依次 fallback。健康检查每分钟执行，不健康的 LB 自动移出，全部下线时使用 fallback。',
   action: {
     create: '添加 Routing',
     createEmpty: '创建 Routing'
@@ -23,7 +23,8 @@ export default {
   },
   card: {
     matchAll: '规则为空 — 匹配全部请求',
-    targets: '{count} 个 target'
+    targets: '{count} 个 target',
+    priority: 'Priority {value}'
   },
   column: {
     role: '角色',
@@ -65,7 +66,10 @@ export default {
     rulesVarProvider: '— 请求 model 中第一个 "/" 之前的前缀，没有 "/" 时为空',
     rulesVarModel: '— 第一个 "/" 之后的剩余部分（没有 "/" 时为整个字符串）',
     rulesVarApiSchema: '— 入口协议 ID，如 chat.completions',
-    rulesExamples: '示例：'
+    rulesExamples: '示例：',
+    priority: 'Priority',
+    priorityHint: '（可选，默认为规则长度）',
+    priorityHelp: '数值越大越优先匹配，相同则按创建顺序。留空使用 len(rules)：更长、更具体的规则自然优先，空规则的兜底 routing 最后匹配。'
   },
   targets: {
     title: 'Targets'
@@ -75,6 +79,7 @@ export default {
     nameRequired: '请填写名称',
     targetRequired: '至少配置一个 target',
     targetIncomplete: '每个 target 都需要 Provider 和 Model',
+    priorityInvalid: 'Priority 必须是整数',
     created: 'Routing 已创建',
     updated: 'Routing 已更新',
     deleted: 'Routing 已删除'

@@ -462,10 +462,13 @@ func normalizeProxyType(v string) string {
 
 // ---------------------------------------------------------------- routings
 
+// ListRoutings returns routings in matching order: higher priority first, ties
+// broken by creation order. The gateway evaluates them in this order and the
+// first match wins.
 func (s *Store) ListRoutings(ctx context.Context) ([]Routing, error) {
 	rows, err := s.pool.Query(ctx, `
-SELECT id, name, description, rules, enabled, created_at, updated_at
-FROM routings ORDER BY created_at ASC`)
+SELECT id, name, description, rules, priority, enabled, created_at, updated_at
+FROM routings ORDER BY priority DESC, created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -487,13 +490,13 @@ FROM routings ORDER BY created_at ASC`)
 
 func scanRouting(row rowScanner) (Routing, error) {
 	var r Routing
-	err := row.Scan(&r.ID, &r.Name, &r.Description, &r.Rules, &r.Enabled, &r.CreatedAt, &r.UpdatedAt)
+	err := row.Scan(&r.ID, &r.Name, &r.Description, &r.Rules, &r.Priority, &r.Enabled, &r.CreatedAt, &r.UpdatedAt)
 	return r, err
 }
 
 func (s *Store) GetRouting(ctx context.Context, id string) (Routing, error) {
 	row := s.pool.QueryRow(ctx, `
-SELECT id, name, description, rules, enabled, created_at, updated_at
+SELECT id, name, description, rules, priority, enabled, created_at, updated_at
 FROM routings WHERE id=$1`, id)
 	r, err := scanRouting(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -560,6 +563,12 @@ func normalizeRoutingInput(in RoutingInput) (RoutingInput, error) {
 	if err := rules.Validate(in.Rules); err != nil {
 		return in, fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
+	// An omitted priority defaults to the rule length: longer (more specific)
+	// expressions match first, and an empty catch-all sorts last at 0.
+	if in.Priority == nil {
+		p := len(in.Rules)
+		in.Priority = &p
+	}
 	return in, nil
 }
 
@@ -575,9 +584,9 @@ func (s *Store) CreateRouting(ctx context.Context, in RoutingInput) (Routing, er
 	defer tx.Rollback(ctx)
 	var id string
 	err = tx.QueryRow(ctx, `
-INSERT INTO routings (name, description, rules, enabled)
-VALUES ($1,$2,$3,$4) RETURNING id`,
-		in.Name, in.Description, in.Rules, boolOr(in.Enabled, true)).Scan(&id)
+INSERT INTO routings (name, description, rules, priority, enabled)
+VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+		in.Name, in.Description, in.Rules, *in.Priority, boolOr(in.Enabled, true)).Scan(&id)
 	if err != nil {
 		return Routing{}, mapConstraintErr(err, "routing name")
 	}
@@ -601,9 +610,9 @@ func (s *Store) UpdateRouting(ctx context.Context, id string, in RoutingInput) (
 	}
 	defer tx.Rollback(ctx)
 	cmd, err := tx.Exec(ctx, `
-UPDATE routings SET name=$2, description=$3, rules=$4, enabled=$5
+UPDATE routings SET name=$2, description=$3, rules=$4, priority=$5, enabled=$6
 WHERE id=$1`,
-		id, in.Name, in.Description, in.Rules, boolOr(in.Enabled, true))
+		id, in.Name, in.Description, in.Rules, *in.Priority, boolOr(in.Enabled, true))
 	if err != nil {
 		return Routing{}, mapConstraintErr(err, "routing name")
 	}
