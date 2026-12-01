@@ -1,4 +1,3 @@
-/** 侧边栏与面包屑标签。 */
 export default {
   console: '控制台',
   logs: '日志与统计',

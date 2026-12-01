@@ -2,7 +2,6 @@ import { getContext, setContext, } from "svelte";
 
 export const THEMES = { light: "", dark: ".dark" } ;
 
-// Helper to extract item config from a payload.
 export function getPayloadConfigFromPayload(
 	config,
 	payload,

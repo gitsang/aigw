@@ -20,9 +20,6 @@ type Config struct {
 	ModelsDev ModelsDevConfig `yaml:"modelsdev"`
 	Web       WebConfig       `yaml:"web"`
 
-	// LegacyRouting is the pre-rename name of the gateway block. It is still
-	// accepted so existing config files keep working; new configs should use
-	// "gateway".
 	LegacyRouting *GatewayConfig `yaml:"routing,omitempty"`
 }
 
@@ -52,8 +49,6 @@ type HealthConfig struct {
 	Concurrency int           `yaml:"concurrency"`
 }
 
-// GatewayConfig holds per-request gateway limits. Routing rules and target
-// fallbacks are configured in the console; retries are per provider.
 type GatewayConfig struct {
 	RequestTimeout time.Duration `yaml:"request_timeout"`
 	MaxBodyBytes   int64         `yaml:"max_body_bytes"`
@@ -63,8 +58,6 @@ type WebConfig struct {
 	Dir string `yaml:"dir"`
 }
 
-// ModelsDevConfig configures the optional models.dev price catalog used by the
-// console's price sync buttons. An empty URL disables the feature.
 type ModelsDevConfig struct {
 	URL string        `yaml:"url"`
 	TTL time.Duration `yaml:"ttl"`
@@ -116,8 +109,6 @@ func Load(path string) (Config, error) {
 			if err := yaml.Unmarshal(b, &cfg); err != nil {
 				return cfg, fmt.Errorf("parse config: %w", err)
 			}
-			// The block used to be called "routing". Honour it only when the
-			// file has no "gateway" block, so the new name always wins.
 			_, hasGateway := keys["gateway"]
 			if !hasGateway && cfg.LegacyRouting != nil {
 				if cfg.LegacyRouting.RequestTimeout > 0 {

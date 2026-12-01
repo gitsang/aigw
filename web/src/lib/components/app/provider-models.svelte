@@ -55,7 +55,7 @@
 
   let loading = $state(true);
   let error = $state('');
-  // The row whose editor is expanded in place, or null when everything is closed.
+
   let expandedId = $state(null);
   let creating = $state(false);
   let form = $state(null);
@@ -63,37 +63,26 @@
   let deleting = $state(null);
   let discovering = $state(false);
 
-  // Per-model models.dev lookup state. Candidates are only shown for the model
-  // editor that is currently open, so they are dropped whenever it changes.
   let lookupBusy = $state(false);
   let lookupMatches = $state([]);
   let lookupFetchedAt = $state('');
   let appliedMatch = $state(null);
 
-  // Sentinel value for the "automatic matching" option in the source picker.
-  // Declared before the state that initializes from it: a `const` read before
-  // its declaration throws a ReferenceError at component init.
   const AUTO_SOURCE = '__auto__';
 
-  // Bulk models.dev price sync dialog state.
   let syncOpen = $state(false);
   let syncOverwrite = $state(false);
   let syncLoading = $state(false);
   let syncApplying = $state(false);
   let syncError = $state('');
   let syncPreview = $state(null);
-  // Selected catalog source. AUTO_SOURCE means automatic slug/name matching.
-  // Aggregator providers must pick an explicit source, otherwise nearly every
-  // model is ambiguous because models.dev lists it under many providers at
-  // prices that genuinely differ.
+
   let syncSource = $state(AUTO_SOURCE);
-  // Catalog sources from the auto-mode preview, kept while an explicit source is
-  // selected because the API only returns `sources` in auto mode.
+
   let syncSources = $state([]);
-  // Guards the one-time auto selection so switching sources never re-defaults.
+
   let syncAutoDefaultDone = false;
-  // Incremented on every preview request so late responses never overwrite the
-  // state of a newer request (or a closed dialog).
+
   let syncRequest = 0;
 
   const syncItems = $derived(Array.isArray(syncPreview?.items) ? syncPreview.items : []);
@@ -102,11 +91,9 @@
   const canApplySync = $derived(
     !syncLoading && !syncApplying && !syncError && syncUpdateCount > 0
   );
-  // Empty string means automatic matching to the admin API.
+
   const syncSourceProvider = $derived(syncSource === AUTO_SOURCE ? '' : syncSource);
-  // One `{ value, label }` pair feeds both `Select.Root items` (so the closed
-  // trigger renders the mapped label from data) and the option list, keeping
-  // the trigger, the menu and the footer summary identical.
+
   const syncSourceItems = $derived([
     { value: AUTO_SOURCE, label: t('providers.sync.autoMatch') },
     ...syncSources.map((source) => ({
@@ -133,7 +120,7 @@
   }
 
   $effect(() => {
-    // Reload whenever the selected provider changes and drop any open editor.
+
     providerId;
     closeForm();
     closeSyncDialog();
@@ -147,7 +134,6 @@
     resetLookup();
   }
 
-  /** Drop per-model models.dev candidate/applied state. */
   function resetLookup() {
     lookupBusy = false;
     lookupMatches = [];
@@ -237,9 +223,6 @@
     }
   }
 
-  // ---- per-model models.dev sync -------------------------------------------
-
-  /** Look up models.dev candidates for the model currently edited. */
   async function syncFromModelsDev(f) {
     const modelId = (f.model_id || '').trim();
     if (!modelId) {
@@ -252,15 +235,11 @@
     appliedMatch = null;
     try {
       const res = await lookupModelsDev(providerId, modelId);
-      // Drop the result when the editor moved on while the request was in flight.
+
       if (form !== f || (f.model_id || '').trim() !== modelId) return;
       lookupFetchedAt = res?.fetched_at || '';
       const matches = Array.isArray(res?.matches) ? res.matches : [];
-      // models.dev lists the same model id under many providers (often 10+, the
-      // API caps the list), so "more than one match" is not the same as "the
-      // source is unclear". Only ask the operator to pick when the best match is
-      // tied; a strictly better match (provider slug or API host) is applied
-      // directly, which is the common case for a direct provider.
+
       const best = uniqueBestMatch(matches);
       if (matches.length === 0) {
         toast.error(t('providers.modelsDev.notFound'));
@@ -277,12 +256,6 @@
     }
   }
 
-  /**
-   * Return the single best-ranked match, or null when the top score is shared.
-   *
-   * Matches arrive sorted by score (ascending); the callers treat a unique
-   * winner as unambiguous even when lower-ranked candidates exist.
-   */
   function uniqueBestMatch(matches) {
     if (!Array.isArray(matches) || matches.length === 0) return null;
     if (matches.length === 1) return matches[0];
@@ -291,7 +264,6 @@
     return tied.length === 1 ? matches[0] : null;
   }
 
-  /** Replace prices (and fill empty token limits) with one models.dev match. */
   function applyMatch(f, match) {
     if (!f || !match) return;
     const patch = modelsDevFormPatch(f, match);
@@ -302,8 +274,6 @@
     lookupMatches = [];
     toast.success(t('providers.modelsDev.applied'));
   }
-
-  // ---- bulk models.dev price sync dialog ----------------------------------
 
   function openSyncDialog() {
     if (!providerId) return;
@@ -334,14 +304,6 @@
     syncAutoDefaultDone = false;
   }
 
-  /**
-   * Load the dry-run preview for the current source + overwrite flags.
-   *
-   * In auto mode the response also carries `sources`, the catalog providers with
-   * the widest coverage. On the first auto preview for an aggregator-like
-   * provider the dialog defaults to the best source, otherwise automatic
-   * matching would classify nearly every model as ambiguous.
-   */
   async function runSyncPreview({ autoDefault = false } = {}) {
     if (!providerId) return;
     syncLoading = true;
@@ -356,8 +318,6 @@
       });
       if (requestId !== syncRequest) return;
 
-      // `sources` only comes back in auto mode; cache it so the picker keeps its
-      // options after switching to an explicit source.
       const sources = Array.isArray(res?.sources) ? res.sources : null;
       if (sources) syncSources = sources;
 
@@ -385,13 +345,11 @@
     runSyncPreview();
   }
 
-  /** Switch the catalog source and refresh the preview. */
   function changeSyncSource(value) {
     syncSource = value;
     runSyncPreview();
   }
 
-  /** Apply the previewed changes (dry_run:false) and reload the model list. */
   async function applySync() {
     if (!canApplySync) return;
     syncApplying = true;
@@ -430,7 +388,6 @@
     f.cost.tiers = f.cost.tiers.filter((_, i) => i !== index);
   }
 
-  /** Price grouped by the active locale; the currency symbol is printed separately. */
   function money(value) {
     return formatPrice(value);
   }

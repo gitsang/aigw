@@ -46,7 +46,6 @@
   let deleting = $state(false);
   let copied = $state(false);
 
-  /** Dialog title and description, keyed by the current dialog mode. */
   const dialogTitle = $derived(
     createdKey
       ? t('keys.dialog.createdTitle')

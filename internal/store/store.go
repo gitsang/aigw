@@ -24,8 +24,7 @@ var schemaFS embed.FS
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("conflict")
-	// ErrInvalid marks caller-supplied data that failed validation.
-	ErrInvalid = errors.New("invalid input")
+	ErrInvalid  = errors.New("invalid input")
 )
 
 type Store struct {
@@ -33,13 +32,11 @@ type Store struct {
 	cipher *crypto.Cipher
 }
 
-// Credentials holds decrypted provider secrets.
 type Credentials struct {
 	APIKey        string
 	ProxyPassword string
 }
 
-// ProxySettings describes the outbound proxy used for a provider.
 type ProxySettings struct {
 	Type     string
 	URL      string
@@ -47,12 +44,10 @@ type ProxySettings struct {
 	Password string
 }
 
-// Enabled reports whether a proxy should be used at all.
 func (p ProxySettings) Enabled() bool {
 	return p.Type != "" && p.URL != ""
 }
 
-// RetryPolicy is the per-provider retry configuration applied around upstream calls.
 type RetryPolicy struct {
 	Count         int
 	Backoff       string
@@ -61,10 +56,8 @@ type RetryPolicy struct {
 	LinearDelayMS int
 }
 
-// Enabled reports whether per-provider retries are configured.
 func (r RetryPolicy) Enabled() bool { return r.Count > 0 }
 
-// Delay returns the wait before the given retry (1-based).
 func (r RetryPolicy) Delay(retry int) time.Duration {
 	if retry < 1 {
 		retry = 1
@@ -104,7 +97,6 @@ type HealthProbeTarget struct {
 	Endpoint      string
 }
 
-// RuntimeTarget is everything needed to perform one upstream request.
 type RuntimeTarget struct {
 	TargetID      string
 	RoutingID     string
@@ -182,13 +174,6 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func boolOr(v *bool, fallback bool) bool {
-	if v == nil {
-		return fallback
-	}
-	return *v
-}
-
 func marshalHeaders(h map[string]string) []byte {
 	if h == nil {
 		h = map[string]string{}
@@ -204,8 +189,6 @@ func decodeHeaders(raw []byte) map[string]string {
 	}
 	return out
 }
-
-// ---------------------------------------------------------------- providers
 
 func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
 	rows, err := s.pool.Query(ctx, `
@@ -282,12 +265,22 @@ func (s *Store) CreateProvider(ctx context.Context, in ProviderInput) (Provider,
 	if err != nil {
 		return Provider{}, err
 	}
-	last4 := suffix4(in.APIKey)
+	last4 := ""
+	if len(in.APIKey) >= 4 {
+		last4 = in.APIKey[len(in.APIKey)-4:]
+	}
 	proxyEnc, err := s.cipher.Encrypt(in.ProxyPassword)
 	if err != nil {
 		return Provider{}, err
 	}
-	proxyLast4 := suffix4(in.ProxyPassword)
+	proxyLast4 := ""
+	if len(in.ProxyPassword) >= 4 {
+		proxyLast4 = in.ProxyPassword[len(in.ProxyPassword)-4:]
+	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	var id string
 	err = s.pool.QueryRow(ctx, `
 INSERT INTO providers (slug, name, description, base_url, auth_type, api_key_ciphertext, api_key_last4, headers,
@@ -300,9 +293,9 @@ RETURNING id`,
 		marshalHeaders(in.Headers),
 		normalizeTimeout(in.TimeoutMS),
 		marshalAPISchema(in.APISchema),
-		boolOr(in.Enabled, true),
+		enabled,
 		normalizeProviderRetryCount(in.RetryCount), normalizeBackoff(in.RetryBackoff),
-		nonNegative(in.RetryInitialMS), nonNegative(in.RetryMaxMS), nonNegative(in.RetryLinearIntervalMS),
+		max(0, in.RetryInitialMS), max(0, in.RetryMaxMS), max(0, in.RetryLinearIntervalMS),
 		normalizeProxyType(in.ProxyType), strings.TrimSpace(in.ProxyURL),
 		strings.TrimSpace(in.ProxyUsername), proxyEnc, proxyLast4).Scan(&id)
 	if err != nil {
@@ -321,12 +314,22 @@ func (s *Store) UpdateProvider(ctx context.Context, id string, in ProviderInput)
 	if err != nil {
 		return Provider{}, err
 	}
-	last4 := suffix4(in.APIKey)
+	last4 := ""
+	if len(in.APIKey) >= 4 {
+		last4 = in.APIKey[len(in.APIKey)-4:]
+	}
 	proxyEnc, err := s.cipher.Encrypt(in.ProxyPassword)
 	if err != nil {
 		return Provider{}, err
 	}
-	proxyLast4 := suffix4(in.ProxyPassword)
+	proxyLast4 := ""
+	if len(in.ProxyPassword) >= 4 {
+		proxyLast4 = in.ProxyPassword[len(in.ProxyPassword)-4:]
+	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	cmd, err := s.pool.Exec(ctx, `
 UPDATE providers SET slug=$2, name=$3, description=$4, base_url=$5, auth_type=$6,
 api_key_ciphertext=CASE WHEN $7::text='' THEN api_key_ciphertext ELSE $7 END,
@@ -342,9 +345,9 @@ WHERE id=$1`,
 		normalizeAuthType(in.AuthType), enc, last4,
 		marshalHeaders(in.Headers),
 		normalizeTimeout(in.TimeoutMS), marshalAPISchema(in.APISchema),
-		boolOr(in.Enabled, true),
+		enabled,
 		normalizeProviderRetryCount(in.RetryCount), normalizeBackoff(in.RetryBackoff),
-		nonNegative(in.RetryInitialMS), nonNegative(in.RetryMaxMS), nonNegative(in.RetryLinearIntervalMS),
+		max(0, in.RetryInitialMS), max(0, in.RetryMaxMS), max(0, in.RetryLinearIntervalMS),
 		normalizeProxyType(in.ProxyType), strings.TrimSpace(in.ProxyURL),
 		strings.TrimSpace(in.ProxyUsername), proxyEnc, proxyLast4)
 	if err != nil {
@@ -367,8 +370,6 @@ func (s *Store) DeleteProvider(ctx context.Context, id string) error {
 	return nil
 }
 
-// mapConstraintErr turns a unique-violation into ErrConflict so the API can
-// answer 409 instead of leaking the database error.
 func mapConstraintErr(err error, label string) error {
 	if strings.Contains(err.Error(), "duplicate key") {
 		return fmt.Errorf("%w: %s already exists", ErrConflict, label)
@@ -376,8 +377,6 @@ func mapConstraintErr(err error, label string) error {
 	return err
 }
 
-// normalizeSlug returns a URL/display friendly identifier, falling back to a
-// slugified name when the caller left it blank.
 func normalizeSlug(slug, name string) string {
 	candidate := strings.TrimSpace(slug)
 	if candidate == "" {
@@ -400,10 +399,6 @@ func normalizeSlug(slug, name string) string {
 	return candidate
 }
 
-// normalizeAuthType accepts the authentication schemes the gateway can send.
-// "x-goog-api-key" is the Google Gemini convention; it must survive
-// normalization, otherwise a Gemini provider would silently fall back to
-// Authorization: Bearer and every upstream call would be rejected.
 func normalizeAuthType(v string) string {
 	switch v {
 	case "x-api-key", "x-goog-api-key", "none":
@@ -416,20 +411,6 @@ func normalizeAuthType(v string) string {
 func normalizeTimeout(v int) int {
 	if v <= 0 {
 		return 120000
-	}
-	return v
-}
-
-func suffix4(v string) string {
-	if len(v) >= 4 {
-		return v[len(v)-4:]
-	}
-	return ""
-}
-
-func nonNegative(v int) int {
-	if v < 0 {
-		return 0
 	}
 	return v
 }
@@ -460,11 +441,6 @@ func normalizeProxyType(v string) string {
 	}
 }
 
-// ---------------------------------------------------------------- routings
-
-// ListRoutings returns routings in matching order: higher priority first, ties
-// broken by creation order. The gateway evaluates them in this order and the
-// first match wins.
 func (s *Store) ListRoutings(ctx context.Context) ([]Routing, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT id, name, description, rules, priority, enabled, created_at, updated_at
@@ -551,8 +527,6 @@ func scanTarget(row rowScanner) (RoutingTarget, error) {
 	return t, nil
 }
 
-// normalizeRoutingInput trims the text fields and rejects a missing name or an
-// invalid CEL expression before anything is written.
 func normalizeRoutingInput(in RoutingInput) (RoutingInput, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
@@ -563,8 +537,6 @@ func normalizeRoutingInput(in RoutingInput) (RoutingInput, error) {
 	if err := rules.Validate(in.Rules); err != nil {
 		return in, fmt.Errorf("%w: %s", ErrInvalid, err)
 	}
-	// An omitted priority defaults to the rule length: longer (more specific)
-	// expressions match first, and an empty catch-all sorts last at 0.
 	if in.Priority == nil {
 		p := len(in.Rules)
 		in.Priority = &p
@@ -582,11 +554,15 @@ func (s *Store) CreateRouting(ctx context.Context, in RoutingInput) (Routing, er
 		return Routing{}, err
 	}
 	defer tx.Rollback(ctx)
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	var id string
 	err = tx.QueryRow(ctx, `
 INSERT INTO routings (name, description, rules, priority, enabled)
 VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-		in.Name, in.Description, in.Rules, *in.Priority, boolOr(in.Enabled, true)).Scan(&id)
+		in.Name, in.Description, in.Rules, *in.Priority, enabled).Scan(&id)
 	if err != nil {
 		return Routing{}, mapConstraintErr(err, "routing name")
 	}
@@ -609,10 +585,14 @@ func (s *Store) UpdateRouting(ctx context.Context, id string, in RoutingInput) (
 		return Routing{}, err
 	}
 	defer tx.Rollback(ctx)
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	cmd, err := tx.Exec(ctx, `
 UPDATE routings SET name=$2, description=$3, rules=$4, priority=$5, enabled=$6
 WHERE id=$1`,
-		id, in.Name, in.Description, in.Rules, *in.Priority, boolOr(in.Enabled, true))
+		id, in.Name, in.Description, in.Rules, *in.Priority, enabled)
 	if err != nil {
 		return Routing{}, mapConstraintErr(err, "routing name")
 	}
@@ -657,12 +637,16 @@ SELECT provider_id::text, model_id FROM provider_models WHERE id=$1`,
 		if weight <= 0 {
 			weight = 100
 		}
+		enabled := true
+		if t.Enabled != nil {
+			enabled = *t.Enabled
+		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO routing_targets (routing_id, role, provider_id, provider_model_id, upstream_model,
 weight, priority, enabled)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
 			routingID, role, t.ProviderID, modelID, upstreamModel, weight, t.Priority,
-			boolOr(t.Enabled, true)); err != nil {
+			enabled); err != nil {
 			return err
 		}
 	}
@@ -740,8 +724,6 @@ status_code=EXCLUDED.status_code, error=EXCLUDED.error`,
 	return err
 }
 
-// ---------------------------------------------------------------- api keys
-
 const apiKeySelect = `SELECT id, name, app, key_prefix, allowed_models, enabled,
 expires_at, last_used_at, created_at FROM api_keys`
 
@@ -782,11 +764,15 @@ func (s *Store) CreateAPIKey(ctx context.Context, in APIKeyInput) (APIKey, strin
 	if models == nil {
 		models = []string{}
 	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	var id string
 	err = s.pool.QueryRow(ctx, `
 INSERT INTO api_keys (name, app, key_prefix, key_hash, allowed_models, enabled, expires_at)
 VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		in.Name, in.App, prefix, hashKey(plain), models, boolOr(in.Enabled, true),
+		in.Name, in.App, prefix, hashKey(plain), models, enabled,
 		in.ExpiresAt).Scan(&id)
 	if err != nil {
 		return APIKey{}, "", err
@@ -800,9 +786,13 @@ func (s *Store) UpdateAPIKey(ctx context.Context, id string, in APIKeyInput) (AP
 	if models == nil {
 		models = []string{}
 	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	cmd, err := s.pool.Exec(ctx, `
 UPDATE api_keys SET name=$2, app=$3, allowed_models=$4, enabled=$5, expires_at=$6
-WHERE id=$1`, id, in.Name, in.App, models, boolOr(in.Enabled, true), in.ExpiresAt)
+WHERE id=$1`, id, in.Name, in.App, models, enabled, in.ExpiresAt)
 	if err != nil {
 		return APIKey{}, err
 	}
@@ -836,8 +826,6 @@ WHERE key_hash=$1 AND enabled=TRUE AND (expires_at IS NULL OR expires_at > now()
 func (s *Store) TouchAPIKey(ctx context.Context, id string) {
 	_, _ = s.pool.Exec(ctx, `UPDATE api_keys SET last_used_at=now() WHERE id=$1`, id)
 }
-
-// -------------------------------------------------------------------- logs
 
 func (s *Store) InsertRequestLog(ctx context.Context, l RequestLog) error {
 	_, err := s.pool.Exec(ctx, `

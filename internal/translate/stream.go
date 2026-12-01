@@ -10,8 +10,6 @@ import (
 	"github.com/gitsang/aigw/pkg/sse"
 )
 
-// StreamConverter converts an upstream SSE stream into the downstream API's
-// SSE format incrementally. It never buffers the whole stream.
 type StreamConverter struct {
 	UpstreamAPI   string
 	DownstreamAPI string
@@ -38,8 +36,6 @@ type StreamConverter struct {
 	textPart      bool
 	textItemAdded bool
 
-	// Google Gemini Interactions downstream emission state. Steps are numbered
-	// in the order they are opened, matching the upstream step index model.
 	interactNextStep    int
 	interactTextStep    int
 	interactTextOpen    bool
@@ -65,7 +61,6 @@ func NewStreamConverter(upstreamAPI, downstreamAPI, model string) *StreamConvert
 	}
 }
 
-// Feed consumes one upstream event and returns zero or more downstream events.
 func (c *StreamConverter) Feed(ev sse.Event) ([]sse.Event, error) {
 	data := strings.TrimSpace(string(ev.Data))
 	if data == "" {
@@ -283,7 +278,6 @@ func (c *StreamConverter) feedMessages(eventName, data string) ([]sse.Event, err
 	return nil, nil
 }
 
-// feedInteractions consumes one Google Gemini Interactions API SSE event.
 func (c *StreamConverter) feedInteractions(eventName, data string) ([]sse.Event, error) {
 	var m map[string]any
 	if err := json.Unmarshal([]byte(data), &m); err != nil {
@@ -300,7 +294,6 @@ func (c *StreamConverter) feedInteractions(eventName, data string) ([]sse.Event,
 			return c.hydrateFromInteractionObject(obj)
 		}
 	case "interaction.status_update":
-		// Informational only; the terminal event carries the final state.
 	case "step.start":
 		step, _ := m["step"].(map[string]any)
 		if stringValue(step["type"]) == "function_call" {
@@ -321,7 +314,6 @@ func (c *StreamConverter) feedInteractions(eventName, data string) ([]sse.Event,
 				return nil, err
 			}
 			out := evs
-			// The step may carry a non-empty initial arguments object.
 			if args := interactionsArgumentsString(step["arguments"]); args != "" && args != "{}" {
 				more, err := c.toolArgs(idx, args)
 				if err != nil {
@@ -355,8 +347,6 @@ func (c *StreamConverter) feedInteractions(eventName, data string) ([]sse.Event,
 			}
 			return c.toolArgs(idx, stringValue(delta["arguments"]))
 		}
-		// image, thought_summary, thought_signature and unknown delta types
-		// carry nothing the IR can express.
 	case "step.stop":
 		if usage, ok := m["usage"].(map[string]any); ok {
 			c.absorbInteractionUsage(usage)
@@ -394,8 +384,6 @@ func (c *StreamConverter) feedInteractions(eventName, data string) ([]sse.Event,
 	return nil, nil
 }
 
-// absorbInteractionObject copies id, timestamps, status and usage out of an
-// Interaction resource.
 func (c *StreamConverter) absorbInteractionObject(obj map[string]any) {
 	if id := stringValue(obj["id"]); id != "" {
 		c.id = id
@@ -412,7 +400,6 @@ func (c *StreamConverter) absorbInteractionObject(obj map[string]any) {
 	}
 }
 
-// absorbInteractionUsage maps Interactions usage counters onto the IR.
 func (c *StreamConverter) absorbInteractionUsage(usage map[string]any) {
 	c.usage = Usage{
 		PromptTokens:     intValue(usage["total_input_tokens"]),
@@ -422,11 +409,6 @@ func (c *StreamConverter) absorbInteractionUsage(usage map[string]any) {
 	}
 }
 
-// hydrateFromInteractionObject backfills text and function calls from an
-// assembled Interaction resource, for upstreams that only send the final
-// object rather than step deltas. Content that was not already streamed is
-// routed through the normal delta emitters so every downstream protocol sees
-// it.
 func (c *StreamConverter) hydrateFromInteractionObject(obj map[string]any) ([]sse.Event, error) {
 	steps, _ := obj["steps"].([]any)
 	var out []sse.Event
@@ -536,7 +518,7 @@ func (c *StreamConverter) textDelta(s string) ([]sse.Event, error) {
 			return nil, err
 		}
 		if !c.textOpen {
-			if c.toolOpenAny() {
+			if len(c.tools) > 0 {
 				out = append(out, c.closeLastBlock())
 			}
 			c.textOpen = true
@@ -576,10 +558,6 @@ func (c *StreamConverter) textDelta(s string) ([]sse.Event, error) {
 		if err != nil {
 			return nil, err
 		}
-		// A text delta after tool calls is unusual, but a tool step that is
-		// still open must not be re-opened. Eagerly closing it here would leave
-		// later arguments_delta events pointing at a stopped step, so tool
-		// steps stay open until finalize.
 		if !c.interactTextOpen {
 			c.interactTextStep = c.interactNextStep
 			c.interactNextStep++
@@ -662,9 +640,6 @@ func (c *StreamConverter) toolStart(idx int, id, name string) ([]sse.Event, erro
 		if err != nil {
 			return nil, err
 		}
-		// Model output always precedes tool calls, so the text step is done.
-		// Other tool steps stay open until finalize so parallel calls keep
-		// receiving their arguments deltas.
 		out = append(out, c.closeInteractionsTextStep()...)
 		stepIdx := c.interactNextStep
 		c.interactNextStep++
@@ -788,8 +763,6 @@ func (c *StreamConverter) closeResponseTextForTool() []sse.Event {
 		"output_index": 0, "content_index": 0, "text": c.text.String(),
 	})}
 }
-
-func (c *StreamConverter) toolOpenAny() bool { return len(c.tools) > 0 }
 
 func (c *StreamConverter) closeLastBlock() sse.Event {
 	idx := c.nextBlock - 1
@@ -936,10 +909,6 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 			}
 			out = append(out, evs...)
 		}
-		// Text that never produced a delta (for example, hydrated from a
-		// complete Interaction resource) is emitted as one final delta so the
-		// downstream stream still carries the full content. Text already sent
-		// as deltas is never repeated.
 		if !c.interactTextEmitted && c.text.Len() > 0 {
 			c.interactTextStep = c.interactNextStep
 			c.interactNextStep++
@@ -975,7 +944,6 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 	return out, nil
 }
 
-// ensureInteractionsStart opens the downstream Interactions SSE stream.
 func (c *StreamConverter) ensureInteractionsStart() ([]sse.Event, error) {
 	if c.started {
 		return nil, nil
@@ -989,7 +957,6 @@ func (c *StreamConverter) ensureInteractionsStart() ([]sse.Event, error) {
 	})}, nil
 }
 
-// closeInteractionsTextStep closes the open model_output step, if any.
 func (c *StreamConverter) closeInteractionsTextStep() []sse.Event {
 	if !c.interactTextOpen {
 		return nil
@@ -998,8 +965,6 @@ func (c *StreamConverter) closeInteractionsTextStep() []sse.Event {
 	return []sse.Event{interactionsEvent("step.stop", map[string]any{"index": c.interactTextStep})}
 }
 
-// closeInteractionsToolSteps closes every tool step that is still open, in
-// ascending step order.
 func (c *StreamConverter) closeInteractionsToolSteps() []sse.Event {
 	if len(c.interactOpenSteps) == 0 {
 		return nil
@@ -1017,7 +982,6 @@ func (c *StreamConverter) closeInteractionsToolSteps() []sse.Event {
 	return out
 }
 
-// interactionsStatus derives the terminal Interaction status from the IR state.
 func (c *StreamConverter) interactionsStatus() string {
 	if len(c.tools) > 0 {
 		return "requires_action"
@@ -1029,9 +993,6 @@ func (c *StreamConverter) interactionsStatus() string {
 }
 
 func (c *StreamConverter) toolCallsSlice() []ToolCall {
-	// Sort by index so the order matches the upstream call order regardless of
-	// whether the indices came from the converter (nextTool) or the wire
-	// payload (chat tool_calls carry their own index).
 	idxs := make([]int, 0, len(c.tools))
 	for i := range c.tools {
 		idxs = append(idxs, i)
@@ -1046,23 +1007,13 @@ func (c *StreamConverter) toolCallsSlice() []ToolCall {
 	return out
 }
 
-// Usage returns the accumulated token usage.
 func (c *StreamConverter) Usage() Usage { return c.usage }
-
-// Text returns the accumulated text.
-func (c *StreamConverter) Text() string { return c.text.String() }
-
-// ToolCalls returns the accumulated function calls.
-func (c *StreamConverter) ToolCalls() []ToolCall { return c.toolCallsSlice() }
 
 func eventJSON(name string, payload any) sse.Event {
 	b, _ := json.Marshal(payload)
 	return sse.Event{Event: name, Data: b}
 }
 
-// interactionsEvent builds one Google Gemini Interactions SSE event. The
-// Interactions API duplicates the event name inside the data payload as
-// `event_type`, in addition to the SSE `event:` field.
 func interactionsEvent(name string, payload map[string]any) sse.Event {
 	payload["event_type"] = name
 	return eventJSON(name, payload)

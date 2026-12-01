@@ -1,4 +1,3 @@
-// Package admin implements the management REST API used by the SvelteKit UI.
 package admin
 
 import (
@@ -18,16 +17,12 @@ import (
 )
 
 type Handler struct {
-	store *store.Store
-	log   *slog.Logger
-	token string
-	// modelsDev is the optional models.dev price catalog. It is nil when the
-	// feature is disabled, in which case the price sync endpoints return 503.
+	store     *store.Store
+	log       *slog.Logger
+	token     string
 	modelsDev priceCatalog
 }
 
-// New builds the admin API handler. catalog may be nil to disable models.dev
-// price syncing.
 func New(st *store.Store, token string, log *slog.Logger, catalog priceCatalog) *Handler {
 	return &Handler{store: st, token: token, log: log, modelsDev: catalog}
 }
@@ -153,8 +148,6 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item)
 }
 
-// validateProviderInput rejects configurations that would fail at request time,
-// so operators see the problem while editing instead of on the gateway path.
 func validateProviderInput(in store.ProviderInput) string {
 	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.BaseURL) == "" {
 		return "name and base_url are required"
@@ -182,7 +175,6 @@ func validateProviderInput(in store.ProviderInput) string {
 	if in.RetryCount < 0 || in.RetryCount > 20 {
 		return "retry_count must be between 0 and 20"
 	}
-	// An omitted backoff defaults to exponential, matching the store defaults.
 	if in.RetryBackoff != "" &&
 		in.RetryBackoff != store.BackoffLinear && in.RetryBackoff != store.BackoffExponential {
 		return "retry_backoff must be 'exponential' or 'linear'"
@@ -219,8 +211,6 @@ func (h *Handler) getRouting(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item)
 }
 
-// validateRoutingInput rejects routings that could never serve a request. The
-// CEL expression itself is validated by the store (ErrInvalid → 400).
 func validateRoutingInput(in store.RoutingInput) string {
 	if strings.TrimSpace(in.Name) == "" {
 		return "name is required"
@@ -326,15 +316,27 @@ func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) logs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	limit, err := strconv.Atoi(q.Get("limit"))
+	if err != nil {
+		limit = 50
+	}
+	offset, err := strconv.Atoi(q.Get("offset"))
+	if err != nil {
+		offset = 0
+	}
+	status, err := strconv.Atoi(q.Get("status"))
+	if err != nil {
+		status = 0
+	}
 	filter := store.LogFilter{
-		Limit:    atoi(q.Get("limit"), 50),
-		Offset:   atoi(q.Get("offset"), 0),
+		Limit:    limit,
+		Offset:   offset,
 		APIType:  q.Get("api_type"),
 		Model:    q.Get("model"),
 		App:      q.Get("app"),
 		KeyName:  q.Get("api_key_name"),
 		Provider: q.Get("provider"),
-		Status:   atoi(q.Get("status"), 0),
+		Status:   status,
 		Search:   q.Get("search"),
 	}
 	if v := q.Get("from"); v != "" {
@@ -510,12 +512,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
-}
-
-func atoi(s string, fallback int) int {
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		return fallback
-	}
-	return n
 }

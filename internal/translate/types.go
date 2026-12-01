@@ -1,15 +1,11 @@
-// Package translate converts between OpenAI Chat Completions, OpenAI Responses
-// and Anthropic Messages API payloads through a small provider-neutral IR.
 package translate
 
 import "encoding/json"
 
 const (
-	APIChat      = "chat.completions"
-	APIResponses = "responses"
-	APIMessages  = "messages"
-	// APIInteractions is the Google Gemini Interactions API, the fourth
-	// protocol the gateway translates to and from.
+	APIChat         = "chat.completions"
+	APIResponses    = "responses"
+	APIMessages     = "messages"
 	APIInteractions = "interactions"
 )
 
@@ -40,20 +36,18 @@ type Message struct {
 }
 
 type Request struct {
-	Model              string
-	Messages           []Message
-	MaxTokens          int
-	Temperature        *float64
-	TopP               *float64
-	Stop               []string
-	Stream             bool
-	Tools              []Tool
-	ToolChoice         any
-	ResponseFormat     any
-	Metadata           map[string]string
-	StreamIncludeUsage bool
-	// PreviousInteractionID and Store are only meaningful for the Google
-	// Gemini Interactions API. Other protocols ignore both fields.
+	Model                 string
+	Messages              []Message
+	MaxTokens             int
+	Temperature           *float64
+	TopP                  *float64
+	Stop                  []string
+	Stream                bool
+	Tools                 []Tool
+	ToolChoice            any
+	ResponseFormat        any
+	Metadata              map[string]string
+	StreamIncludeUsage    bool
 	PreviousInteractionID string
 	Store                 bool
 }
@@ -62,7 +56,6 @@ type Usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
-	// Cache accounting, when the upstream reports it.
 	CacheReadTokens  int `json:"cache_read_tokens"`
 	CacheWriteTokens int `json:"cache_write_tokens"`
 }

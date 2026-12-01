@@ -1,4 +1,3 @@
-/** 外壳界面：侧边栏、顶栏、对话框与共用表单部件。 */
 export default {
   brand: 'AI Gateway',
   sidebarGroup: '控制台',

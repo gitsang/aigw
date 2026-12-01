@@ -29,7 +29,6 @@ func textContent(v any) string {
 	}
 }
 
-// ParseRequest parses an inbound API body into the neutral request IR.
 func ParseRequest(apiType string, body []byte) (Request, error) {
 	switch apiType {
 	case APIChat:
@@ -279,9 +278,6 @@ func parseMessagesRequest(body []byte) (Request, error) {
 	return req, nil
 }
 
-// parseInteractionsRequest parses a Google Gemini Interactions API request into
-// the neutral IR. Sampling controls (temperature/top_p) do not exist in that
-// API, so they are simply absent from the IR.
 func parseInteractionsRequest(body []byte) (Request, error) {
 	var m map[string]any
 	if err := json.Unmarshal(body, &m); err != nil {
@@ -310,8 +306,6 @@ func parseInteractionsRequest(body []byte) (Request, error) {
 	if tools, ok := m["tools"].([]any); ok {
 		for _, raw := range tools {
 			tm, _ := raw.(map[string]any)
-			// Interactions tools are flat; only client-side function tools map
-			// onto the IR. Server-side tools (code_execution, ...) are skipped.
 			if stringValue(tm["type"]) != "function" {
 				continue
 			}
@@ -329,8 +323,6 @@ func parseInteractionsRequest(body []byte) (Request, error) {
 	return req, nil
 }
 
-// parseInteractionsInput converts the polymorphic `input` field (string, one
-// Content object, Content array or Step array) into IR messages.
 func parseInteractionsInput(input any) []Message {
 	switch v := input.(type) {
 	case string:
@@ -345,9 +337,6 @@ func parseInteractionsInput(input any) []Message {
 	return nil
 }
 
-// parseInteractionsItems walks input entries, grouping consecutive plain text
-// content blocks into one user message and mapping steps to their IR message
-// shape. Unknown step and content types are skipped, never fatal.
 func parseInteractionsItems(items []any) []Message {
 	var out []Message
 	var pendingText strings.Builder
@@ -386,7 +375,6 @@ func parseInteractionsItems(items []any) []Message {
 				Name:      stringValue(item["name"]),
 				Arguments: interactionsArgumentsString(item["arguments"]),
 			}
-			// Consecutive function calls belong to one assistant turn.
 			if n := len(out); n > 0 && out[n-1].Role == "assistant" && out[n-1].Content == nil {
 				out[n-1].ToolCalls = append(out[n-1].ToolCalls, call)
 			} else {
@@ -403,16 +391,12 @@ func parseInteractionsItems(items []any) []Message {
 		case "text":
 			pendingText.WriteString(stringValue(item["text"]))
 		default:
-			// thought, thought_signature, server-side tool steps and unknown
-			// content types carry nothing the IR can express.
 		}
 	}
 	flushText()
 	return out
 }
 
-// interactionsContentText extracts the text of a Content array or one Content
-// block.
 func interactionsContentText(v any) string {
 	switch x := v.(type) {
 	case string:
@@ -434,8 +418,6 @@ func interactionsContentText(v any) string {
 	return ""
 }
 
-// interactionsResultText flattens a function_result `result` value, which may
-// be a string, a JSON object or a Content array.
 func interactionsResultText(v any) string {
 	switch x := v.(type) {
 	case nil:
@@ -455,8 +437,6 @@ func interactionsResultText(v any) string {
 	return jsonString(v)
 }
 
-// interactionsArgumentsString renders function call arguments, which are a JSON
-// object in the Interactions API and a JSON string in the IR.
 func interactionsArgumentsString(v any) string {
 	if v == nil {
 		return "{}"
@@ -470,8 +450,6 @@ func interactionsArgumentsString(v any) string {
 	return jsonString(v)
 }
 
-// interactionsToolChoiceToIR normalizes an Interactions tool choice into the
-// chat-style IR representation used by the other parsers.
 func interactionsToolChoiceToIR(v any) any {
 	switch x := v.(type) {
 	case string:
@@ -508,8 +486,6 @@ func interactionsToolChoiceToIR(v any) any {
 	return nil
 }
 
-// interactionsResponseFormatToIR normalizes an Interactions response format into
-// the chat-style JSON-schema form stored in the IR.
 func interactionsResponseFormatToIR(v any) any {
 	fm, ok := v.(map[string]any)
 	if !ok || stringValue(fm["type"]) != "text" {
@@ -530,7 +506,6 @@ func interactionsResponseFormatToIR(v any) any {
 	}
 }
 
-// BuildUpstreamRequest converts the IR to the configured upstream API format.
 func BuildUpstreamRequest(apiType string, req Request, upstreamModel string) ([]byte, error) {
 	var payload map[string]any
 	switch apiType {
@@ -782,16 +757,11 @@ func normalizeMessagesToolChoice(v any) any {
 	return v
 }
 
-// buildInteractionsRequest renders the IR as a Google Gemini Interactions API
-// request body. The Interactions API has no temperature/top_p, so those IR
-// fields are intentionally dropped.
 func buildInteractionsRequest(req Request, upstreamModel string) map[string]any {
 	p := map[string]any{
 		"model":  upstreamModel,
 		"stream": req.Stream,
-		// The gateway is stateless and replays history itself, so storage is
-		// off unless the caller explicitly asked for it.
-		"store": req.Store,
+		"store":  req.Store,
 	}
 	if req.PreviousInteractionID != "" {
 		p["previous_interaction_id"] = req.PreviousInteractionID
@@ -833,7 +803,7 @@ func buildInteractionsRequest(req Request, upstreamModel string) map[string]any 
 					"arguments": interactionsArgumentsObject(c.Arguments),
 				})
 			}
-		default: // user
+		default:
 			if txt := textContent(m.Content); txt != "" {
 				steps = append(steps, map[string]any{
 					"type":    "user_input",
@@ -880,8 +850,6 @@ func buildInteractionsRequest(req Request, upstreamModel string) map[string]any 
 	return p
 }
 
-// interactionsArgumentsObject converts the IR's JSON-string arguments into the
-// JSON object the Interactions API expects.
 func interactionsArgumentsObject(args string) map[string]any {
 	out := map[string]any{}
 	if args != "" {
@@ -892,8 +860,6 @@ func interactionsArgumentsObject(args string) map[string]any {
 	return out
 }
 
-// interactionsToolChoiceFromIR converts the chat-style IR tool choice into the
-// Interactions API shape.
 func interactionsToolChoiceFromIR(v any) any {
 	switch x := v.(type) {
 	case string:
@@ -927,8 +893,6 @@ func interactionsToolChoiceFromIR(v any) any {
 	return nil
 }
 
-// interactionsResponseFormatFromIR converts the IR response format into the
-// Interactions API ResponseFormat shape.
 func interactionsResponseFormatFromIR(v any) any {
 	fm, ok := v.(map[string]any)
 	if !ok {
@@ -936,7 +900,6 @@ func interactionsResponseFormatFromIR(v any) any {
 	}
 	switch stringValue(fm["type"]) {
 	case "text":
-		// Already an Interactions response format.
 		return fm
 	case "json_object":
 		return map[string]any{"type": "text", "mime_type": "application/json"}

@@ -8,39 +8,25 @@ const (
 	APIChatCompletions = "chat.completions"
 	APIResponses       = "responses"
 	APIMessages        = "messages"
-	// APIInteractions is the Google Gemini Interactions API.
-	APIInteractions = "interactions"
+	APIInteractions    = "interactions"
 
 	RoleLB       = "lb"
 	RoleFallback = "fallback"
 )
 
-// APISchemaEntry is the configuration of one upstream protocol.
-//
-// Endpoint is the upstream path for that protocol; an empty Endpoint means the
-// built-in default (see DefaultEndpoint).
 type APISchemaEntry struct {
 	Enabled  bool   `json:"enabled"`
 	Endpoint string `json:"endpoint"`
 }
 
-// APISchema maps an upstream protocol name (chat.completions, responses,
-// messages) to its configuration.
-//
-// An empty map means "not configured": a provider then speaks the built-in
-// defaults, and a provider model inherits its provider. A non-empty map is the
-// complete list of protocols the upstream speaks — a protocol missing from it
-// is not supported.
 type APISchema map[string]APISchemaEntry
 
-// Proxy types accepted by a provider. An empty ProxyType disables the proxy.
 const (
 	ProxyNone   = ""
 	ProxyHTTP   = "http"
 	ProxySOCKS5 = "socks5"
 )
 
-// Retry backoff strategies for per-provider request retries.
 const (
 	BackoffExponential = "exponential"
 	BackoffLinear      = "linear"
@@ -60,15 +46,12 @@ type Provider struct {
 	APISchema   APISchema         `json:"api_schema"`
 	Enabled     bool              `json:"enabled"`
 
-	// Per-provider request retry. RetryCount of 0 disables retries for this
-	// provider.
 	RetryCount            int    `json:"retry_count"`
 	RetryBackoff          string `json:"retry_backoff"`
 	RetryInitialMS        int    `json:"retry_initial_ms"`
 	RetryMaxMS            int    `json:"retry_max_ms"`
 	RetryLinearIntervalMS int    `json:"retry_linear_interval_ms"`
 
-	// Outbound proxy settings.
 	ProxyType          string `json:"proxy_type"`
 	ProxyURL           string `json:"proxy_url"`
 	ProxyUsername      string `json:"proxy_username"`
@@ -126,18 +109,11 @@ type TargetHealth struct {
 	Error      string     `json:"error"`
 }
 
-// Routing is a routing rule: a CEL expression over the inbound request selects
-// the ordered set of upstream targets that serves it.
-//
-// Priority orders rule matching: higher values are evaluated first, ties break
-// by creation order. It defaults to the length of the rules expression, so more
-// specific rules naturally win over shorter ones and an empty catch-all (0)
-// matches last.
 type Routing struct {
 	ID          string          `json:"id"`
-	Name        string          `json:"name"` // required, unique
+	Name        string          `json:"name"`
 	Description string          `json:"description"`
-	Rules       string          `json:"rules"` // CEL, "" = match all
+	Rules       string          `json:"rules"`
 	Priority    int             `json:"priority"`
 	Enabled     bool            `json:"enabled"`
 	Targets     []RoutingTarget `json:"targets"`
@@ -146,13 +122,12 @@ type Routing struct {
 }
 
 type RoutingInput struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Rules       string `json:"rules"`
-	// Priority is optional: nil (or omitted) defaults to len(Rules).
-	Priority *int                 `json:"priority"`
-	Enabled  *bool                `json:"enabled"`
-	Targets  []RoutingTargetInput `json:"targets"`
+	Name        string               `json:"name"`
+	Description string               `json:"description"`
+	Rules       string               `json:"rules"`
+	Priority    *int                 `json:"priority"`
+	Enabled     *bool                `json:"enabled"`
+	Targets     []RoutingTargetInput `json:"targets"`
 }
 
 type RoutingTargetInput struct {
@@ -166,8 +141,6 @@ type RoutingTargetInput struct {
 	Enabled         *bool  `json:"enabled"`
 }
 
-// CostTier is a price bracket that applies once the request's input token
-// count exceeds InputTokensAbove.
 type CostTier struct {
 	InputTokensAbove int     `json:"input_tokens_above"`
 	Input            float64 `json:"input"`
@@ -176,9 +149,6 @@ type CostTier struct {
 	CacheWrite       float64 `json:"cache_write"`
 }
 
-// ModelCost is the per-million-token price list for a model, in an ISO 4217
-// currency. Tiers override the flat prices once the input token count is
-// exceeded; an empty tier list means flat pricing always applies.
 type ModelCost struct {
 	Currency   string     `json:"currency"`
 	Input      float64    `json:"input"`
@@ -188,12 +158,6 @@ type ModelCost struct {
 	Tiers      []CostTier `json:"tiers"`
 }
 
-// DefaultModelCost is the price list used when a model has none configured.
-func DefaultModelCost() ModelCost {
-	return ModelCost{Currency: "USD", Tiers: []CostTier{}}
-}
-
-// ProviderModel is one upstream model exposed by a provider.
 type ProviderModel struct {
 	ID              string    `json:"id"`
 	ProviderID      string    `json:"provider_id"`
@@ -219,7 +183,6 @@ type ProviderModelInput struct {
 	Enabled         *bool     `json:"enabled"`
 }
 
-// APITypeResolution is the effective protocol/path for one model or target.
 type APITypeResolution struct {
 	APIType string `json:"api_type"`
 	Path    string `json:"path"`

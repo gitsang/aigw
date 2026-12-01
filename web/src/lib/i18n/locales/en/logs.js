@@ -1,9 +1,8 @@
-/** English messages for the logs console page. */
 export default {
   title: 'Logs & Stats · aigw',
   heading: 'Logs & Stats',
   description:
-    'Observe every API call, routing attempt, token usage and cost in one place. Data refreshes every 15 seconds.',
+    'Observe every API call, routing attempt, token usage and cost in one place.',
   updatedAt: 'Updated at {time}',
   range: {
     '1h': 'Last hour',
@@ -28,7 +27,7 @@ export default {
     title: 'Request trend',
     description: 'Requests aggregated by hour',
     emptyTitle: 'No trend data yet',
-    emptyDescription: 'There are no requests in this time window yet.'
+    emptyDescription: 'No requests in this time window.'
   },
   chart: {
     requests: 'Requests',
@@ -62,8 +61,7 @@ export default {
     fallback: 'fallback',
     stream: 'stream',
     emptyTitle: 'No logs yet',
-    emptyDescription:
-      'Make a request through the gateway and the full request chain will appear here.',
+    emptyDescription: 'Gateway calls appear here.',
     footerInfo: '{total} total · {shown} shown',
     previous: 'Previous',
     next: 'Next'

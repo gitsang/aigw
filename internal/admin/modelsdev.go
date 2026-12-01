@@ -15,16 +15,12 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// priceCatalog is the models.dev client surface used by the admin API. It is an
-// interface so the sync planner can be unit tested without network access.
 type priceCatalog interface {
 	LookupProvider(ctx context.Context, identity modelsdev.Identity, modelID string) (modelsdev.Lookup, error)
 	Matches(ctx context.Context, modelID string) ([]modelsdev.Match, time.Time, error)
 	FetchedAt() time.Time
 }
 
-// Price sync actions reported per provider model. Every item is counted under
-// exactly one of these.
 const (
 	priceActionUpdate       = "update"
 	priceActionSkipHasPrice = "skip_has_price"
@@ -41,22 +37,18 @@ var priceActions = []string{
 
 const maxPriceSources = 30
 
-// priceSnapshot is the part of a provider model that the price sync may write.
 type priceSnapshot struct {
 	Cost            store.ModelCost `json:"cost"`
 	ContextWindow   int             `json:"context_window"`
 	MaxOutputTokens int             `json:"max_output_tokens"`
 }
 
-// priceSource is one candidate models.dev provider for a provider's model set.
-// Models is how many of the provider's models are present under that source.
 type priceSource struct {
 	ProviderID   string `json:"provider_id"`
 	ProviderName string `json:"provider_name"`
 	Models       int    `json:"models"`
 }
 
-// priceSyncItem is one row of the preview/apply response.
 type priceSyncItem struct {
 	ID      string           `json:"id"`
 	ModelID string           `json:"model_id"`
@@ -68,28 +60,20 @@ type priceSyncItem struct {
 }
 
 type priceSyncResponse struct {
-	DryRun bool `json:"dry_run"`
-	// SourceProvider echoes the explicit models.dev provider the caller selected
-	// ("" means the lookup ranked providers by slug/name).
-	SourceProvider string    `json:"source_provider"`
-	FetchedAt      time.Time `json:"fetched_at"`
-	// Sources lists the models.dev providers that cover the most of this
-	// provider's models, so the console can offer an explicit choice.
-	Sources []priceSource   `json:"sources"`
-	Items   []priceSyncItem `json:"items"`
-	Counts  map[string]int  `json:"counts"`
+	DryRun         bool            `json:"dry_run"`
+	SourceProvider string          `json:"source_provider"`
+	FetchedAt      time.Time       `json:"fetched_at"`
+	Sources        []priceSource   `json:"sources"`
+	Items          []priceSyncItem `json:"items"`
+	Counts         map[string]int  `json:"counts"`
 }
 
 type priceSyncRequest struct {
-	DryRun    *bool `json:"dry_run"`
-	Overwrite bool  `json:"overwrite"`
-	// SourceProvider picks a specific models.dev provider, by its catalog id.
-	// Needed when the provider is an aggregator: models.dev then lists the same
-	// model id under many providers at different prices.
+	DryRun         *bool  `json:"dry_run"`
+	Overwrite      bool   `json:"overwrite"`
 	SourceProvider string `json:"source_provider"`
 }
 
-// lookupMatches serves the per-model price lookup used by the model editor.
 func (h *Handler) lookupModelPrices(w http.ResponseWriter, r *http.Request) {
 	modelID := strings.TrimSpace(r.URL.Query().Get("model_id"))
 	if modelID == "" {
@@ -116,8 +100,6 @@ func (h *Handler) lookupModelPrices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, lookup)
 }
 
-// syncModelPrices previews (dry run, the default) or applies the models.dev
-// price catalog to every model of a provider.
 func (h *Handler) syncModelPrices(w http.ResponseWriter, r *http.Request) {
 	var req priceSyncRequest
 	if ok := decodeOptional(w, r, &req); !ok {
@@ -180,9 +162,6 @@ func (h *Handler) syncModelPrices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// priceSources ranks the models.dev providers that carry this provider's models.
-// It is advisory: the console shows it as a picker when automatic matching is
-// ambiguous, which is the normal case for aggregator providers.
 func (h *Handler) priceSources(ctx context.Context, models []store.ProviderModel) ([]priceSource, error) {
 	counts := map[string]*priceSource{}
 	for _, model := range models {
@@ -215,9 +194,6 @@ func (h *Handler) priceSources(ctx context.Context, models []store.ProviderModel
 	return sources, nil
 }
 
-// planPriceSync classifies one provider model without writing anything. An empty
-// source ranks models.dev providers by slug/name; a non-empty source restricts
-// the lookup to that provider id.
 func (h *Handler) planPriceSync(ctx context.Context, provider store.Provider, model store.ProviderModel, overwrite bool, source string) (priceSyncItem, error) {
 	item := priceSyncItem{
 		ID:      model.ID,
@@ -269,8 +245,6 @@ func (h *Handler) planPriceSync(ctx context.Context, provider store.Provider, mo
 	return item, nil
 }
 
-// pickPriceMatch resolves the single models.dev entry to use for a model. A
-// non-empty action means "no match to apply" (unmatched or ambiguous).
 func (h *Handler) pickPriceMatch(ctx context.Context, provider store.Provider, modelID, source string) (modelsdev.Match, string, error) {
 	if source != "" {
 		matches, _, err := h.modelsDev.Matches(ctx, modelID)
@@ -313,9 +287,6 @@ func (h *Handler) pickPriceMatch(ctx context.Context, provider store.Provider, m
 	return matches[0], "", nil
 }
 
-// providerIdentity builds the matching identity for the models.dev catalog.
-// The base URL lets the catalog recognize direct providers by API host even when
-// their slug or display name differs from the catalog's naming.
 func providerIdentity(provider store.Provider) modelsdev.Identity {
 	return modelsdev.Identity{
 		Slug:    provider.Slug,
@@ -346,8 +317,6 @@ func samePriceSnapshot(a, b priceSnapshot) bool {
 	return true
 }
 
-// failModelsDev maps catalog failures to a gateway-style error without leaking
-// the upstream URL/HTML into the console.
 func (h *Handler) failModelsDev(w http.ResponseWriter, err error) {
 	if errors.Is(err, modelsdev.ErrFetch) {
 		h.log.Warn("models.dev lookup failed", "error", err)
@@ -357,7 +326,6 @@ func (h *Handler) failModelsDev(w http.ResponseWriter, err error) {
 	h.fail(w, err)
 }
 
-// decodeOptional decodes an optional JSON body: an empty body means "defaults".
 func decodeOptional(w http.ResponseWriter, r *http.Request, dst any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	dec.DisallowUnknownFields()

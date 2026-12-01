@@ -1,4 +1,3 @@
-/** Shell chrome: sidebar, header, dialogs and shared form widgets. */
 export default {
   brand: 'AI Gateway',
   sidebarGroup: 'Console',

@@ -1,7 +1,3 @@
-// Package router resolves routing rules to weighted upstream targets and
-// executes them: healthy LB targets in weighted random order, then ordered
-// fallbacks, in a single pass. Retries are a provider-level concern handled by
-// the upstream client, not here.
 package router
 
 import (
@@ -52,7 +48,6 @@ func NewRunner() *Runner {
 	return &Runner{Rand: rand.New(rand.NewSource(time.Now().UnixNano()))}
 }
 
-// BuildRoutes separates enabled targets into healthy LBs and ordered fallbacks.
 func BuildRoutes(routing store.Routing) (lb, fallback []store.RoutingTarget) {
 	for _, t := range routing.Targets {
 		if !t.Enabled {
@@ -79,13 +74,11 @@ func BuildRoutes(routing store.Routing) (lb, fallback []store.RoutingTarget) {
 	return lb, fallback
 }
 
-// WeightedOrder returns a random weighted permutation of targets.
 func (r *Runner) WeightedOrder(targets []store.RoutingTarget) []store.RoutingTarget {
 	out := append([]store.RoutingTarget(nil), targets...)
 	if len(out) <= 1 {
 		return out
 	}
-	// Exponential race: key = -ln(U)/weight; smaller key wins.
 	type scored struct {
 		t   store.RoutingTarget
 		key float64
@@ -109,10 +102,6 @@ func (r *Runner) WeightedOrder(targets []store.RoutingTarget) []store.RoutingTar
 	return out
 }
 
-// Execute tries each target once: the healthy LB targets in weighted random
-// order, then the fallback targets in priority order. A non-retryable failure
-// (e.g. a 4xx from the upstream) stops the walk immediately; retryable failures
-// move on to the next target. Provider-level retries happen inside exec.
 func (r *Runner) Execute(ctx context.Context, routing store.Routing, exec Executor) ExecutionResult {
 	lb, fallback := BuildRoutes(routing)
 	res := ExecutionResult{StatusCode: 502}

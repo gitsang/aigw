@@ -1,10 +1,3 @@
-// Package rules compiles and evaluates routing rules written in CEL.
-//
-// A rule is a boolean expression over three string variables describing the
-// inbound request: provider (the prefix before the first "/" of the requested
-// model, empty when there is none), model (the remainder) and api_schema (the
-// inbound protocol id, e.g. "chat.completions"). An empty expression matches
-// every request.
 package rules
 
 import (
@@ -14,13 +7,9 @@ import (
 	"cel.dev/cel-go/cel"
 )
 
-// env is the single routing environment: the three string variables and the
-// standard CEL functions/macros. It is safe for concurrent use.
 var env = mustEnv()
 
-// programs caches compiled programs by expression for the request hot path.
-// cel.Program is safe for concurrent evaluation.
-var programs sync.Map // map[string]cel.Program
+var programs sync.Map
 
 func mustEnv() *cel.Env {
 	e, err := cel.NewEnv(
@@ -34,9 +23,6 @@ func mustEnv() *cel.Env {
 	return e
 }
 
-// Validate compiles expr for the routing environment. "" is valid (match all).
-// The expression must evaluate to a bool; unknown identifiers and type errors
-// are rejected here, before the rule is stored.
 func Validate(expr string) error {
 	if expr == "" {
 		return nil
@@ -59,9 +45,6 @@ func Validate(expr string) error {
 	return nil
 }
 
-// Match evaluates expr against the request variables. "" matches everything.
-// A runtime evaluation error returns (false, err); callers treat that as a
-// non-match and log it.
 func Match(expr, provider, model, apiSchema string) (bool, error) {
 	if expr == "" {
 		return true, nil
@@ -85,8 +68,6 @@ func Match(expr, provider, model, apiSchema string) (bool, error) {
 	return v, nil
 }
 
-// program returns the cached compiled program for expr, compiling it on first
-// use. Validate normally warms the cache when a routing is saved.
 func program(expr string) (cel.Program, error) {
 	if cached, ok := programs.Load(expr); ok {
 		return cached.(cel.Program), nil

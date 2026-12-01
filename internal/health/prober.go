@@ -1,4 +1,3 @@
-// Package health periodically probes routing targets and persists their health.
 package health
 
 import (
@@ -50,7 +49,6 @@ func New(store *store.Store, interval, timeout time.Duration, concurrency int, l
 	}
 }
 
-// Run performs an immediate check, then repeats on the configured interval.
 func (p *Prober) Run(ctx context.Context) {
 	p.CheckOnce(ctx)
 	ticker := time.NewTicker(p.interval)
@@ -183,8 +181,6 @@ func probeBody(t store.HealthProbeTarget) map[string]any {
 			"messages": []map[string]any{{"role": "user", "content": "ping"}},
 		}
 	case store.APIInteractions:
-		// The Interactions API keeps generation knobs inside generation_config
-		// and accepts a bare string as input.
 		return map[string]any{
 			"model":             t.UpstreamModel,
 			"input":             "ping",
@@ -221,7 +217,6 @@ func truncate(s string, n int) string {
 	return s[:n] + "..."
 }
 
-// proxiedClient returns a cached client that tunnels through the given proxy.
 func (p *Prober) proxiedClient(proxy store.ProxySettings) (*http.Client, error) {
 	key := proxy.Type + "|" + proxy.URL + "|" + proxy.Username + "|" + proxy.Password
 	p.mu.Lock()

@@ -41,17 +41,11 @@
     name: '',
     description: '',
     rules: '',
-    // null = let the backend default it to len(rules); a number is an explicit
-    // override. Higher priority matches first.
     priority: null,
     enabled: true,
     targets: [blankTarget('lb'), blankTarget('fallback')]
   });
 
-  /* Select options are defined once per select and reused for the closed
-   * trigger (`items`), the option list and the read-only card badges, so the
-   * three can never drift apart. The two target roles are protocol jargon and
-   * keep a literal label in every locale. */
   const targetRoleOptions = [
     { value: 'lb', label: 'LB' },
     { value: 'fallback', label: 'Fallback' }
@@ -61,8 +55,6 @@
     targetRoleOptions.map((option) => ({ value: option.value, label: option.label }))
   );
 
-  /** Label of a raw backend value for read-only badges; unknown values fall
-   * back to the raw value so data written by an older backend stays visible. */
   const labelOf = (items, value) => items.find((item) => item.value === value)?.label ?? value;
 
   let routings = $state([]);
@@ -71,8 +63,6 @@
   let loading = $state(true);
   let error = $state('');
 
-  /** Provider options for the target selects, derived from the loaded provider
-   * list so a closed trigger resolves the name from data. */
   const providerItems = $derived(
     providers.map((provider) => ({ value: provider.id, label: provider.name }))
   );
@@ -192,7 +182,6 @@
     }
     saving = true;
     try {
-      // An empty priority input stays null so the backend applies len(rules).
       const priority =
         form.priority === null || form.priority === '' ? null : Number(form.priority);
       if (priority !== null && !Number.isInteger(priority)) {
@@ -436,18 +425,34 @@
         <Input id="r-name" bind:value={form.name} placeholder="gpt-4o-lb" />
       </div>
       <div class="grid gap-1.5">
-        <Label for="r-description">
-          {t('routing.form.description')}
+        <Label for="r-priority">
+          {t('routing.form.priority')}
           <span class="text-[10px] font-normal text-muted-foreground"
-            >{t('routing.form.descriptionHint')}</span
+            >{t('routing.form.priorityHint')}</span
           >
         </Label>
         <Input
-          id="r-description"
-          bind:value={form.description}
-          placeholder={t('routing.form.descriptionPlaceholder')}
+          id="r-priority"
+          type="number"
+          step="1"
+          bind:value={form.priority}
+          placeholder={String(form.rules?.trim().length ?? 0)}
         />
       </div>
+    </div>
+
+    <div class="grid gap-1.5">
+      <Label for="r-description">
+        {t('routing.form.description')}
+        <span class="text-[10px] font-normal text-muted-foreground"
+          >{t('routing.form.descriptionHint')}</span
+        >
+      </Label>
+      <Input
+        id="r-description"
+        bind:value={form.description}
+        placeholder={t('routing.form.descriptionPlaceholder')}
+      />
     </div>
 
     <div class="grid gap-1.5">
@@ -463,49 +468,7 @@
         bind:value={form.rules}
         placeholder={'model == "gpt-4o"'}
       />
-      <div class="space-y-0.5 text-[10.5px] leading-relaxed text-muted-foreground">
-        <p>{t('routing.form.rulesVars')}</p>
-        <ul class="space-y-0.5 pl-3">
-          <li>
-            <code class="rounded bg-muted px-1 font-mono text-[10px]">provider</code>
-            {t('routing.form.rulesVarProvider')}
-          </li>
-          <li>
-            <code class="rounded bg-muted px-1 font-mono text-[10px]">model</code>
-            {t('routing.form.rulesVarModel')}
-          </li>
-          <li>
-            <code class="rounded bg-muted px-1 font-mono text-[10px]">api_schema</code>
-            {t('routing.form.rulesVarApiSchema')}
-          </li>
-        </ul>
-        <p>
-          {t('routing.form.rulesExamples')}
-          <code class="rounded bg-muted px-1 font-mono text-[10px]">model == "gpt-4o"</code>
-          <code class="rounded bg-muted px-1 font-mono text-[10px]"
-            >provider == "openai" && api_schema == "responses"</code
-          >
-        </p>
-      </div>
-    </div>
-
-    <div class="grid gap-1.5 sm:max-w-xs">
-      <Label for="r-priority">
-        {t('routing.form.priority')}
-        <span class="text-[10px] font-normal text-muted-foreground"
-          >{t('routing.form.priorityHint')}</span
-        >
-      </Label>
-      <Input
-        id="r-priority"
-        type="number"
-        step="1"
-        bind:value={form.priority}
-        placeholder={String(form.rules?.trim().length ?? 0)}
-      />
-      <p class="text-[10.5px] leading-relaxed text-muted-foreground">
-        {t('routing.form.priorityHelp')}
-      </p>
+      <p class="text-[10.5px] text-muted-foreground">{t('routing.form.rulesVars')}</p>
     </div>
 
     <Separator />

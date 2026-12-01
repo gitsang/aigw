@@ -1,4 +1,3 @@
-/** 控制台通用词条：操作、状态、单位与语言名称。 */
 export default {
   language: {
     en: 'English',

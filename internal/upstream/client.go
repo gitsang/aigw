@@ -1,4 +1,3 @@
-// Package upstream sends OpenAI/Anthropic-compatible requests to providers.
 package upstream
 
 import (
@@ -17,8 +16,6 @@ import (
 	"github.com/gitsang/aigw/internal/store"
 )
 
-// Client performs upstream requests. Providers that configure a proxy get their
-// own pooled *http.Client so that direct and proxied traffic never share sockets.
 type Client struct {
 	direct *http.Client
 
@@ -47,20 +44,18 @@ func newTransport(proxy func(*http.Request) (*url.URL, error)) *http.Transport {
 	return transport
 }
 
-// clientFor returns the HTTP client to use for a target, creating and caching a
-// dedicated transport when the provider declares a proxy.
 func (c *Client) clientFor(proxy store.ProxySettings) (*http.Client, error) {
 	if !proxy.Enabled() {
 		return c.direct, nil
 	}
-	key := proxyKey(proxy)
+	key := fmt.Sprintf("%s|%s|%s|%s", proxy.Type, proxy.URL, proxy.Username, proxy.Password)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if client, ok := c.proxied[key]; ok {
 		c.lastUsed[key] = time.Now()
 		return client, nil
 	}
-	proxyURL, err := buildProxyURL(proxy)
+	proxyURL, err := ProxyURL(proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -71,16 +66,7 @@ func (c *Client) clientFor(proxy store.ProxySettings) (*http.Client, error) {
 	return client, nil
 }
 
-func proxyKey(proxy store.ProxySettings) string {
-	return fmt.Sprintf("%s|%s|%s|%s", proxy.Type, proxy.URL, proxy.Username, proxy.Password)
-}
-
-// ProxyURL assembles a proxy endpoint from provider settings, embedding
-// credentials when present.
-func ProxyURL(proxy store.ProxySettings) (*url.URL, error) { return buildProxyURL(proxy) }
-
-// buildProxyURL assembles the proxy endpoint, embedding credentials when present.
-func buildProxyURL(proxy store.ProxySettings) (*url.URL, error) {
+func ProxyURL(proxy store.ProxySettings) (*url.URL, error) {
 	raw := strings.TrimSpace(proxy.URL)
 	if raw == "" {
 		return nil, errors.New("proxy url is empty")
@@ -117,13 +103,6 @@ func buildProxyURL(proxy store.ProxySettings) (*url.URL, error) {
 	return parsed, nil
 }
 
-// Do forwards a request body to a routing target. The caller owns the
-// response body.
-//
-// When the provider configures its own retry policy, retries happen here, so a
-// single dispatch attempt may hit the same upstream more than once. The final
-// attempt's response is returned unchanged so the caller can report the real
-// status code and error body.
 func (c *Client) Do(ctx context.Context, target store.RuntimeTarget, body []byte) (*http.Response, error) {
 	policy := target.Retry
 	attempts := 1
@@ -167,11 +146,9 @@ func drainAndClose(resp *http.Response) {
 	_ = resp.Body.Close()
 }
 
-// doOnce performs a single upstream call and reports whether it may be retried.
 func (c *Client) doOnce(ctx context.Context, target store.RuntimeTarget, body []byte) (*http.Response, bool, error) {
 	client, err := c.clientFor(target.Proxy)
 	if err != nil {
-		// A misconfigured proxy will not be fixed by retrying.
 		return nil, false, err
 	}
 	endpoint, err := BuildURL(target.BaseURL, target.Endpoint)
@@ -209,7 +186,6 @@ func (c *Client) doOnce(ctx context.Context, target store.RuntimeTarget, body []
 	return resp, retryable, nil
 }
 
-// isRetryableNetworkError treats connection-level failures as transient.
 func isRetryableNetworkError(err error) bool {
 	var netErr net.Error
 	if errors.As(err, &netErr) {
@@ -229,7 +205,6 @@ func (c *cancelReadCloser) Close() error {
 	return err
 }
 
-// BuildURL joins a provider base URL and an upstream path intelligently.
 func BuildURL(baseURL, upstreamPath string) (string, error) {
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {
@@ -253,7 +228,6 @@ func BuildURL(baseURL, upstreamPath string) (string, error) {
 	return u.String(), nil
 }
 
-// ApplyAuth sets provider credentials on an outbound request.
 func ApplyAuth(h http.Header, target store.RuntimeTarget) {
 	switch target.AuthType {
 	case "x-api-key":
@@ -261,8 +235,6 @@ func ApplyAuth(h http.Header, target store.RuntimeTarget) {
 			h.Set("x-api-key", target.APIKey)
 		}
 	case "x-goog-api-key":
-		// Google Gemini clients and native providers authenticate with this
-		// header instead of Authorization: Bearer.
 		if target.APIKey != "" {
 			h.Set("x-goog-api-key", target.APIKey)
 		}

@@ -1,4 +1,3 @@
-// Package sse provides small helpers for reading and writing Server-Sent Events.
 package sse
 
 import (
@@ -9,14 +8,12 @@ import (
 	"strings"
 )
 
-// Event is one Server-Sent Event.
 type Event struct {
 	Event string
 	Data  []byte
 	ID    string
 }
 
-// Reader reads SSE events from an upstream response body.
 type Reader struct {
 	scanner *bufio.Scanner
 }
@@ -66,7 +63,6 @@ func (r *Reader) Next() (Event, error) {
 	return ev, nil
 }
 
-// Writer writes SSE events to a downstream client.
 type Writer struct {
 	w io.Writer
 }
@@ -98,10 +94,5 @@ func (w *Writer) WriteEvent(event string, data any) error {
 		}
 	}
 	_, err := io.WriteString(w.w, "\n")
-	return err
-}
-
-func (w *Writer) WriteDone() error {
-	_, err := io.WriteString(w.w, "data: [DONE]\n\n")
 	return err
 }

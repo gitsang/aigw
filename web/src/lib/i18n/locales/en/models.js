@@ -1,9 +1,7 @@
-/** Models catalog page, model editor form and models.dev price-sync helpers. */
 export default {
   title: 'Models · aigw',
   heading: 'Models',
-  description:
-    'Every provider model the gateway can serve (public id is provider/model). This page is a read-only catalog — create and edit them under Model Provider; Routing decides which requests reach them.',
+  description: 'Every provider model the gateway can serve.',
   stats: {
     all: 'All models',
     allHint: 'Provider models in the catalog',

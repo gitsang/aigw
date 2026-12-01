@@ -3,26 +3,16 @@ import { goto } from '$app/navigation';
 
 import { t } from './i18n/index.svelte.js';
 
-/**
- * Locale-aware formatters live in `$lib/i18n/format.js`; they are re-exported
- * here so existing pages can keep importing them from `$lib/api`.
- */
 export {
   formatNumber as fmtNumber,
   formatMoney as fmtCost,
   formatLatency as fmtLatency,
   formatTime as fmtTime,
-  formatTimeOfDay as fmtTimeOfDay,
-  formatPercent as pct
+  formatTimeOfDay as fmtTimeOfDay
 } from './i18n/format.js';
 
 export const API_BASE = import.meta.env.PUBLIC_API_BASE || '';
 const TOKEN_KEY = 'aigw_admin_token';
-
-/** Resolve an API path against the configured base (empty = same origin). */
-export function apiURL(path) {
-  return `${API_BASE}${path}`;
-}
 
 export function getToken() {
   if (!browser) return '';

@@ -1,4 +1,3 @@
-/** Sidebar and breadcrumb labels. */
 export default {
   console: 'Console',
   logs: 'Logs & Stats',

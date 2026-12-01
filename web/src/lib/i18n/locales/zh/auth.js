@@ -1,9 +1,8 @@
-/** 登录页。 */
 export default {
   title: '登录 · aigw',
   heroTitleLine1: '一个入口，',
   heroTitleLine2: '管理所有 LLM 流量',
-  heroSubtitle: 'OpenAI / Anthropic 双协议互通，健康检查、重试与成本观测开箱即用。',
+  heroSubtitle: '多协议互通、可观测成本的统一 LLM 网关。',
   highlight: {
     unified: '统一 LLM 入口，多协议互转',
     routing: '加权负载均衡与自动 fallback',
@@ -18,6 +17,6 @@ export default {
   submit: '进入控制台',
   verifying: '验证中…',
   failed: '登录失败',
-  localOnly: 'Token 仅保存在浏览器本地，不会写入服务端。',
+  localOnly: 'Token 仅保存在浏览器本地。',
   unauthorized: '未授权，请重新输入 Admin Token'
 };

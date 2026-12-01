@@ -26,8 +26,6 @@
 	const chart = useChart();
 	const chartCtx = getChartContext();
 
-	// Filter to series with defined values (important for item-based charts like Pie/Arc
-	// where only the hovered item has a value)
 	const visibleSeries = $derived(
 		chartCtx.tooltip.series.filter((s) => s.value !== undefined)
 	);
@@ -38,7 +36,6 @@
 		const [item] = visibleSeries;
 		const tooltipData = chartCtx.tooltip.data;
 
-		// Get the x-axis label value from the raw tooltip data (e.g. a Date or month string)
 		const dataLabel = tooltipData != null ? chartCtx.x(tooltipData) : undefined;
 
 		const key = labelKey ?? item?.label ?? item?.key ?? "value";

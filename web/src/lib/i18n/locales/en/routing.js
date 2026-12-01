@@ -1,9 +1,7 @@
-/** Routing console page: the routing list, editor dialog and delete confirmation. */
 export default {
   title: 'Routing · aigw',
   heading: 'Routing',
-  description:
-    'CEL rules match the requested model; routings are evaluated by priority (higher first, ties by creation order) and the first match dispatches to its targets: weighted LB first, then fallback by priority. Health checks run every minute; unhealthy LB targets are removed automatically, and the fallback target is used when all of them are offline.',
+  description: 'CEL rules dispatch requests to upstream targets.',
   action: {
     create: 'Add routing',
     createEmpty: 'Create routing'
@@ -15,7 +13,7 @@ export default {
   },
   empty: {
     title: 'No routings yet',
-    description: 'Create a routing to match requested models with CEL rules and dispatch them to one or more upstream providers.'
+    description: 'A routing maps matched requests to upstream targets.'
   },
   state: {
     enabled: 'Enabled',
@@ -45,33 +43,27 @@ export default {
     weight: 'Weight',
     selectProvider: 'Select…',
     selectModel: 'Select model…',
-    noModels: 'This Provider has no models yet. Add one on the Provider detail page first.',
+    noModels: 'This Provider has no models yet.',
     deleteAria: 'Delete target'
   },
   dialog: {
     createTitle: 'Add routing',
     editTitle: 'Edit routing',
-    description:
-      'A routing matches requests with a CEL rule and dispatches them to its targets: weighted load balancing across LB targets, then fallback targets by priority.',
+    description: 'A routing matches requests and dispatches them to its targets.',
     enabledLabel: 'Enable this routing',
-    enabledHint: 'Disabling it makes the routing unavailable immediately'
+    enabledHint: 'Disabled routings are unavailable immediately.'
   },
   form: {
     name: 'Name',
-    nameHint: '(required, unique; written to the log as routing_name)',
+    nameHint: '(required, unique)',
     description: 'Description',
     descriptionHint: '(optional)',
-    descriptionPlaceholder: 'Optional, helps the team identify this routing',
+    descriptionPlaceholder: 'Short note for this routing',
     rules: 'Rules',
-    rulesHint: '(CEL expression, empty matches all requests)',
-    rulesVars: 'Available variables (all strings):',
-    rulesVarProvider: '— prefix of the requested model before the first "/", empty if there is no slash',
-    rulesVarModel: '— the remainder after the first "/" (the whole string if there is no slash)',
-    rulesVarApiSchema: '— inbound protocol id, e.g. chat.completions',
-    rulesExamples: 'Examples:',
+    rulesHint: '(CEL expression, empty = match all)',
+    rulesVars: 'Variables: provider, model, api_schema (strings).',
     priority: 'Priority',
-    priorityHint: '(optional, defaults to the rule length)',
-    priorityHelp: 'Higher priority matches first; ties break by creation order. Leave empty to use len(rules), so longer, more specific rules win and an empty catch-all matches last.'
+    priorityHint: '(optional)'
   },
   targets: {
     title: 'Targets'
@@ -88,6 +80,6 @@ export default {
   },
   delete: {
     title: 'Delete routing',
-    description: 'Delete routing {name}? Requests it currently serves will stop matching immediately.'
+    description: 'Delete routing {name}? This cannot be undone.'
   }
 };

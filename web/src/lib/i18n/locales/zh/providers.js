@@ -1,9 +1,7 @@
-/** 中文词条：Provider 控制台页、Provider 模型编辑器与 Provider 表单辅助函数。 */
 export default {
   title: 'Model Provider · aigw',
   heading: 'Model Provider',
-  description:
-    '管理上游服务、请求策略、出站代理与模型目录。这里的每项配置都会直接影响网关的实时行为。',
+  description: '上游服务及其模型目录。',
   optional: '可选',
   keepExisting: '留空表示不修改',
   action: {
@@ -34,7 +32,7 @@ export default {
     models: '模型'
   },
   empty: {
-    noProvidersDescription: '先添加一个上游服务，再配置模型与 Routing。',
+    noProvidersDescription: '包含模型的上游服务。',
     selectTitle: '选择左侧 Provider',
     selectDescription: '或者新建一个上游服务。'
   },
@@ -46,7 +44,7 @@ export default {
     baseUrl: 'Base URL',
     baseUrlPlaceholder: 'https://api.example.com',
     description: '描述',
-    descriptionPlaceholder: '可选，便于团队识别该上游用途',
+    descriptionPlaceholder: '该上游的简短说明',
     authType: '认证方式',
     authPlaceholder: '选择认证方式',
     auth: {
@@ -57,22 +55,21 @@ export default {
     },
     apiKey: 'API Key',
     apiKeyConfigured: '（已配置 ••••{last4}）',
-    apiKeyNotRequired: '认证方式为「无认证」，无需填写',
+    apiKeyNotRequired: '「无认证」无需填写。',
     apiKeyPlaceholder: 'sk-...',
     showApiKey: '显示 API Key',
     hideApiKey: '隐藏 API Key'
   },
   protocols: {
     title: '上游协议',
-    description:
-      '勾选该上游支持的协议（OpenAI Chat Completions / Responses、Anthropic Messages、Gemini Interactions）；Endpoint 留空则使用内置默认值。',
+    description: '该上游支持的协议；Endpoint 留空使用默认值。',
     endpointAria: '{protocol} Endpoint'
   },
   request: {
     timeout: '请求超时 (ms)',
-    timeoutHint: '{duration} · 单次上游调用上限',
+    timeoutHint: '{duration} · 单次上游调用',
     retryTitle: '重试规则',
-    retryDescription: 'Provider 级重试；设为 0 时每次尝试只调用该上游一次。',
+    retryDescription: 'Provider 级重试；0 表示关闭。',
     attempts: '共 {count} 次尝试',
     retryDisabled: '未启用',
     retryCount: '重试次数',
@@ -82,16 +79,15 @@ export default {
     retryInitial: '基础退避 (ms)',
     retryMax: '最大退避 (ms)',
     retryLinearInterval: '退避间隔 (ms)',
-    retryLinearHint: '每次重试前固定等待 {duration}'
+    retryLinearHint: '重试间隔固定 {duration}'
   },
   headers: {
     label: '额外 Header',
-    description:
-      '会附加到每个发往该上游的请求。Content-Type、Authorization 等受保护 Header 会被忽略。'
+    description: '附加到每个上游请求的额外 Header。'
   },
   proxy: {
     type: '代理类型',
-    typeHint: '网关访问该上游时经由此代理出站',
+    typeHint: '访问该上游的出站路径',
     options: {
       none: '不使用代理',
       http: 'HTTP / HTTPS',
@@ -105,19 +101,16 @@ export default {
     passwordConfigured: '（已配置 ••••{last4}）',
     showPassword: '显示代理密码',
     hidePassword: '隐藏代理密码',
-    encryptedNotice:
-      '代理密码与 API Key 一样使用 AES-256-GCM 加密存储，接口只回传末 4 位。保存后新请求立即生效。',
-    disabledNotice:
-      '未启用代理，网关直连上游。若该上游需要经代理访问，请选择代理类型并填写 URL。'
+    encryptedNotice: '代理密码加密存储（AES-256-GCM）。',
+    disabledNotice: '网关直连该上游。'
   },
   create: {
     title: '添加 Provider',
-    description: '先填写名称，创建后在详情页补齐地址、认证与策略配置。'
+    description: '以名称标识的新上游服务。'
   },
   delete: {
     title: '删除 Provider',
-    description:
-      '确定删除 {name}？其下模型会一并删除，被 Routing 的 target 引用时会阻止删除。',
+    description: '确定删除 {name} 及其模型？此操作不可撤销。'
   },
   duration: {
     minutes: '{value} 分钟'
@@ -131,7 +124,7 @@ export default {
   },
   model: {
     listTitle: '模型（{count}）',
-    listDescription: '每个上游模型一行，点击一行展开编辑；可配置上下文窗口、最大输出与分级计费。',
+    listDescription: '每个上游模型一行。',
     addTitle: '添加模型',
     editTitle: '编辑模型',
     collapseAria: '收起编辑',
@@ -143,7 +136,7 @@ export default {
     tokenHint: '1K = 1024，1M = 1024K',
     maxOutput: '最大输出',
     maxOutputPlaceholder: '8K / 64K',
-    maxOutputHint: '留空表示使用上游默认',
+    maxOutputHint: '留空 = 上游默认',
     contextWindowValue: '上下文 {value}',
     maxOutputValue: '输出 {value}',
     enabled: '启用该模型',
@@ -152,7 +145,7 @@ export default {
     sourceManual: '手动',
     tiersCount: '{count} 个阶梯',
     emptyTitle: '还没有模型',
-    emptyDescription: '从上游 /models 同步，或手动添加一行。',
+    emptyDescription: '从 /models 同步或手动添加的模型。',
     discoverButton: '从 /models 同步',
     discoverSuccess: '已同步 {count} 个模型',
     discoverFailed: '同步失败：{error}',
@@ -164,7 +157,7 @@ export default {
     deletedToast: '模型已删除',
     cost: {
       title: '计费',
-      description: '每 100 万 tokens 的价格；阶梯超过阈值后整体替代基础价。',
+      description: '每 100 万 tokens 的价格。',
       currencyPlaceholder: 'USD',
       currencyAria: '币种',
       syncAria: '从 models.dev 同步价格',
@@ -190,7 +183,7 @@ export default {
       tierThresholdAria: '阶梯 {index} 阈值',
       tierValueAria: '阶梯 {index} {field}',
       removeTierAria: '删除阶梯',
-      noTiers: '未配置阶梯，全部请求使用基础价'
+      noTiers: '无阶梯，使用基础价。'
     }
   },
   modelsDev: {
@@ -201,12 +194,12 @@ export default {
   },
   sync: {
     title: '同步 models.dev 价格',
-    description: '先预览将从 models.dev 拉取的价格，点击应用后才会写入。价格为 USD / 100 万 tokens。',
+    description: 'models.dev 价格预览（USD / 1M tokens）。',
     sourceLabel: '价格来源',
     autoMatch: '自动匹配',
-    sourceHint: '自动匹配只能确认唯一来源；聚合类 Provider 请选择一个价格来源。',
+    sourceHint: '多个来源匹配时请选择。',
     overwrite: '覆盖已有价格',
-    overwriteHint: '关闭时只填充空价格，已有价格保持不变。',
+    overwriteHint: '关闭 = 只填充空价格。',
     loading: '正在从 models.dev 拉取价格…',
     retry: '重试',
     summary: '共 {count} 个模型 · 快照 {time}',

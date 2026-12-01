@@ -11,14 +11,12 @@ import (
 	"github.com/gitsang/aigw/internal/store"
 )
 
-// DiscoveredModel is a model advertised by a provider's /models endpoint.
 type DiscoveredModel struct {
 	ID      string
 	Name    string
 	OwnedBy string
 }
 
-// ListModels calls the provider's OpenAI-compatible /models endpoint.
 func (c *Client) ListModels(ctx context.Context, provider store.Provider, apiKey string, proxyPassword string, headers map[string]string) ([]DiscoveredModel, error) {
 	endpoint, err := BuildURL(provider.BaseURL, "/v1/models")
 	if err != nil {

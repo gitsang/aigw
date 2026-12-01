@@ -5,7 +5,7 @@ BIN_DIR := bin
 BINARY := $(BIN_DIR)/aigw
 WEB_DIR := web
 
-.PHONY: all build web web-install web-check web-dev run dev test fmt vet lint clean container help
+.PHONY: all build web web-install web-check web-dev run dev fmt vet lint clean container help
 
 all: build
 
@@ -15,7 +15,6 @@ help:
 	@echo "  make build        build the Go binary and frontend"
 	@echo "  make run          run the gateway (expects configs/config.yml or AIGW_* env)"
 	@echo "  make dev          run backend and frontend dev servers in parallel (AIGW_DEV_BACKEND overrides proxy target)"
-	@echo "  make test         run all Go tests"
 	@echo "  make web-check    run svelte-check on the frontend"
 	@echo "  make fmt          format Go sources"
 	@echo "  make container    build the container image"
@@ -33,9 +32,6 @@ web: web-install
 build: web
 	mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w" -o $(BINARY) ./cmd/aigw
-
-test:
-	$(GO) test ./...
 
 fmt:
 	$(GO) fmt ./...

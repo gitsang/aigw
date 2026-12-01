@@ -1,9 +1,7 @@
-/** English messages for the API keys console page. */
 export default {
   title: 'API Keys · aigw',
   heading: 'API Keys',
-  description:
-    'Clients call the gateway with these keys. A key is shown only once; the database stores only its SHA-256 hash.',
+  description: 'Keys clients use to call the gateway.',
   create: 'Create API Key',
   list: {
     title: 'Key list',
@@ -39,9 +37,8 @@ export default {
     createdTitle: 'API Key created',
     editTitle: 'Edit API Key',
     createTitle: 'Create API Key',
-    createdDescription:
-      'Copy it now and store it safely; the full key cannot be viewed again after closing.',
-    formDescription: 'Configure the name, app identifier, allowed models and expiry.',
+    createdDescription: 'The full key is shown only once.',
+    formDescription: 'Name, app identifier, allowed models and expiry.',
     copied: 'Copied',
     example: 'Example request',
     done: 'Done'
@@ -51,14 +48,14 @@ export default {
     namePlaceholder: 'production-app',
     app: 'App / business identifier',
     appPlaceholder: 'my-app',
-    appHint: 'Shown in logs and stats so requests can be filtered by app.',
+    appHint: 'Shown in logs and stats.',
     allowedModels: 'Allowed models (comma-separated, leave empty to allow all)',
     expiresAt: 'Expires at (optional)',
     enabled: 'Enable this key',
-    enabledHint: 'Disabling it revokes client access immediately'
+    enabledHint: 'Disabled keys lose access immediately.'
   },
   delete: {
     title: 'Delete API Key',
-    description: 'Delete {name}? Clients using this key will immediately lose access.'
+    description: 'Delete {name}? This cannot be undone.'
   }
 };

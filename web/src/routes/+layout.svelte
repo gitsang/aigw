@@ -7,7 +7,6 @@
 
   let { children } = $props();
 
-  // Language is a client-only preference (the build is a static SPA).
   onMount(initLocale);
 </script>
 

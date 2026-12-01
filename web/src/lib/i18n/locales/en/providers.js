@@ -1,9 +1,7 @@
-/** English messages for the providers console page, provider model editor and provider form helpers. */
 export default {
   title: 'Model Provider · aigw',
   heading: 'Model Provider',
-  description:
-    'Manage upstream services, request policies, outbound proxies and the model catalog. Every setting here directly affects how the gateway behaves at runtime.',
+  description: 'Upstream services and their model catalogs.',
   optional: 'Optional',
   keepExisting: 'Leave empty to keep unchanged',
   action: {
@@ -34,8 +32,7 @@ export default {
     models: 'Models'
   },
   empty: {
-    noProvidersDescription:
-      'Add an upstream service first, then configure its models and routings.',
+    noProvidersDescription: 'An upstream service with its models.',
     selectTitle: 'Select a Provider on the left',
     selectDescription: 'Or create a new upstream service.'
   },
@@ -47,7 +44,7 @@ export default {
     baseUrl: 'Base URL',
     baseUrlPlaceholder: 'https://api.example.com',
     description: 'Description',
-    descriptionPlaceholder: 'Optional, helps the team identify this upstream',
+    descriptionPlaceholder: 'Short note for this upstream',
     authType: 'Authentication',
     authPlaceholder: 'Select an authentication method',
     auth: {
@@ -58,23 +55,21 @@ export default {
     },
     apiKey: 'API Key',
     apiKeyConfigured: ' (configured ••••{last4})',
-    apiKeyNotRequired: 'Authentication is "No authentication", no key needed',
+    apiKeyNotRequired: 'No key needed for "No authentication".',
     apiKeyPlaceholder: 'sk-...',
     showApiKey: 'Show API Key',
     hideApiKey: 'Hide API Key'
   },
   protocols: {
     title: 'Upstream protocols',
-    description:
-      'Tick the protocols this upstream supports (OpenAI Chat Completions / Responses, Anthropic Messages, Gemini Interactions); an empty Endpoint uses the built-in default.',
+    description: 'Protocols this upstream supports; empty Endpoint uses the default.',
     endpointAria: '{protocol} Endpoint'
   },
   request: {
     timeout: 'Request timeout (ms)',
-    timeoutHint: '{duration} · upper bound for a single upstream call',
+    timeoutHint: '{duration} · per upstream call',
     retryTitle: 'Retry policy',
-    retryDescription:
-      'Provider-level retries; when set to 0 this upstream is tried only once per attempt.',
+    retryDescription: 'Provider-level retries; 0 disables them.',
     attempts: '{count} attempts',
     attempts_one: '{count} attempt',
     retryDisabled: 'Not enabled',
@@ -85,16 +80,15 @@ export default {
     retryInitial: 'Base backoff (ms)',
     retryMax: 'Max backoff (ms)',
     retryLinearInterval: 'Backoff interval (ms)',
-    retryLinearHint: 'Wait a fixed {duration} before each retry'
+    retryLinearHint: 'Fixed {duration} wait between retries'
   },
   headers: {
     label: 'Extra Headers',
-    description:
-      'Appended to every request sent to this upstream. Protected headers such as Content-Type and Authorization are ignored.'
+    description: 'Extra headers appended to every upstream request.'
   },
   proxy: {
     type: 'Proxy type',
-    typeHint: 'How the gateway egresses when it calls this upstream',
+    typeHint: 'Egress path for calls to this upstream',
     options: {
       none: 'No proxy',
       http: 'HTTP / HTTPS',
@@ -108,20 +102,16 @@ export default {
     passwordConfigured: '(configured ••••{last4})',
     showPassword: 'Show proxy password',
     hidePassword: 'Hide proxy password',
-    encryptedNotice:
-      'The proxy password is stored encrypted with AES-256-GCM like the API Key, and the API only returns the last 4 characters. New requests use it as soon as you save.',
-    disabledNotice:
-      'No proxy is enabled, so the gateway connects to the upstream directly. If this upstream must be reached through a proxy, choose a proxy type and fill in the URL.'
+    encryptedNotice: 'The proxy password is stored encrypted (AES-256-GCM).',
+    disabledNotice: 'The gateway connects to the upstream directly.'
   },
   create: {
     title: 'Add Provider',
-    description:
-      'Enter a name first; once created, fill in the address, authentication and policies on the detail page.'
+    description: 'A new upstream service identified by name.'
   },
   delete: {
     title: 'Delete Provider',
-    description:
-      'Delete {name}? Its models are deleted as well. Deletion is blocked while a routing target references it.',
+    description: 'Delete {name} and its models? This cannot be undone.'
   },
   duration: {
     minutes: '{value} min'
@@ -135,8 +125,7 @@ export default {
   },
   model: {
     listTitle: 'Models ({count})',
-    listDescription:
-      'One row per upstream model; click a row to edit it. Context window, max output and tiered pricing are configurable.',
+    listDescription: 'One row per upstream model.',
     addTitle: 'Add model',
     editTitle: 'Edit model',
     collapseAria: 'Collapse editor',
@@ -148,7 +137,7 @@ export default {
     tokenHint: '1K = 1024, 1M = 1024K',
     maxOutput: 'Max output',
     maxOutputPlaceholder: '8K / 64K',
-    maxOutputHint: 'Leave empty to use the upstream default',
+    maxOutputHint: 'Empty = upstream default',
     contextWindowValue: 'Context {value}',
     maxOutputValue: 'Output {value}',
     enabled: 'Enable this model',
@@ -158,7 +147,7 @@ export default {
     tiersCount: '{count} tiers',
     tiersCount_one: '{count} tier',
     emptyTitle: 'No models yet',
-    emptyDescription: 'Sync from the upstream /models endpoint, or add a row manually.',
+    emptyDescription: 'Models synced from /models or added manually.',
     discoverButton: 'Sync from /models',
     discoverSuccess: 'Synced {count} models',
     discoverSuccess_one: 'Synced {count} model',
@@ -171,8 +160,7 @@ export default {
     deletedToast: 'Model deleted',
     cost: {
       title: 'Pricing',
-      description:
-        'Price per 1,000,000 tokens; a tier above the threshold replaces the base price as a whole.',
+      description: 'Price per 1,000,000 tokens.',
       currencyPlaceholder: 'USD',
       currencyAria: 'Currency',
       syncAria: 'Sync prices from models.dev',
@@ -198,7 +186,7 @@ export default {
       tierThresholdAria: 'Tier {index} threshold',
       tierValueAria: 'Tier {index} {field}',
       removeTierAria: 'Remove tier',
-      noTiers: 'No tiers configured, every request uses the base price'
+      noTiers: 'No tiers; the base price applies.'
     }
   },
   modelsDev: {
@@ -209,14 +197,12 @@ export default {
   },
   sync: {
     title: 'Sync models.dev prices',
-    description:
-      'Preview the prices pulled from models.dev first; nothing is written until you apply. Prices are USD per 1,000,000 tokens.',
+    description: 'Preview of models.dev prices (USD / 1M tokens).',
     sourceLabel: 'Price source',
     autoMatch: 'Automatic matching',
-    sourceHint:
-      'Automatic matching can only confirm a single source; for aggregator providers pick a price source.',
+    sourceHint: 'Pick a source when several match.',
     overwrite: 'Overwrite existing prices',
-    overwriteHint: 'When off, only empty prices are filled and existing prices are kept.',
+    overwriteHint: 'Off = fill empty prices only.',
     loading: 'Fetching prices from models.dev…',
     retry: 'Retry',
     summary: '{count} models · snapshot {time}',

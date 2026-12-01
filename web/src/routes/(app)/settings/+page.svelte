@@ -5,7 +5,6 @@
 
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import SettingsIcon from '@lucide/svelte/icons/settings';
-  import RouteIcon from '@lucide/svelte/icons/route';
   import LayersIcon from '@lucide/svelte/icons/layers';
 
   import * as Card from '$lib/components/ui/card/index.js';
@@ -110,34 +109,6 @@
           disabled={saving}
           aria-label={t('settings.autoMatch.label')}
         />
-      </div>
-
-      <div class="rounded-lg border bg-muted/30 p-3">
-        <div class="mb-1.5 flex items-center gap-1.5">
-          <RouteIcon class="size-3.5 text-muted-foreground" />
-          <span class="text-xs font-medium">{t('settings.example.title')}</span>
-        </div>
-        <ul class="space-y-1 text-[11px] leading-relaxed text-muted-foreground">
-          <li>
-            {t('settings.example.requestModel')}
-            <code class="rounded bg-background px-1 font-mono text-[10.5px]"
-              >deepseek/deepseek-flash</code
-            >
-            {t('settings.example.withoutRouting')}
-          </li>
-          <li class="pl-4">
-            {t('settings.example.step1')}
-          </li>
-          <li class="pl-4">
-            {t('settings.example.step2')}
-            <code class="rounded bg-background px-1 font-mono text-[10.5px]"
-              >yllm/deepseek/deepseek-flash</code
-            >{t('settings.example.step2Tail')}
-          </li>
-          <li class="pl-4">
-            {t('settings.example.step3')}
-          </li>
-        </ul>
       </div>
 
       <Separator />

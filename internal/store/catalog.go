@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// IsSupportedAPIType reports whether name is a known upstream protocol.
 func IsSupportedAPIType(name string) bool {
 	switch name {
 	case APIChatCompletions, APIResponses, APIMessages, APIInteractions:
@@ -19,12 +18,10 @@ func IsSupportedAPIType(name string) bool {
 	return false
 }
 
-// DefaultProtocols is the built-in protocol list in canonical fallback order.
 func DefaultProtocols() []string {
 	return []string{APIChatCompletions, APIResponses, APIMessages, APIInteractions}
 }
 
-// DefaultEndpoint is the built-in upstream path of a protocol.
 func DefaultEndpoint(apiType string) string {
 	switch apiType {
 	case APIResponses:
@@ -38,8 +35,6 @@ func DefaultEndpoint(apiType string) string {
 	}
 }
 
-// DefaultAPISchema is the schema used when nothing is configured: every
-// protocol enabled through its built-in endpoint.
 func DefaultAPISchema() APISchema {
 	out := make(APISchema, len(DefaultProtocols()))
 	for _, name := range DefaultProtocols() {
@@ -48,8 +43,6 @@ func DefaultAPISchema() APISchema {
 	return out
 }
 
-// Protocols returns the enabled protocols of the schema in canonical fallback
-// order chat.completions → responses → messages → interactions.
 func (s APISchema) Protocols() []string {
 	out := make([]string, 0, len(s))
 	for _, name := range DefaultProtocols() {
@@ -60,9 +53,6 @@ func (s APISchema) Protocols() []string {
 	return out
 }
 
-// normalizeAPISchema validates a caller-supplied schema and normalizes its
-// endpoints. Unknown protocols are rejected so a typo cannot silently disable a
-// protocol, and at least one protocol must stay enabled.
 func normalizeAPISchema(in APISchema) (APISchema, error) {
 	if len(in) == 0 {
 		return APISchema{}, nil
@@ -88,15 +78,6 @@ func normalizeAPISchema(in APISchema) (APISchema, error) {
 	return out, nil
 }
 
-// ResolveAPISchema merges the model schema over the provider schema over the
-// built-in defaults. The result always carries every protocol: Enabled reports
-// whether the upstream speaks it, and Endpoint is the path to use for the
-// enabled ones.
-//
-// Protocol support replaces wholesale: a non-empty model schema defines the set
-// of protocols the model speaks, otherwise the provider schema does, otherwise
-// all built-in protocols are enabled. Endpoints fall back per protocol: model →
-// provider → built-in default.
 func ResolveAPISchema(model, provider APISchema) APISchema {
 	support := model
 	if len(support) == 0 {
@@ -133,21 +114,9 @@ func ResolveAPISchema(model, provider APISchema) APISchema {
 	return out
 }
 
-// ChooseUpstreamAPIType picks the upstream protocol for an inbound request from
-// an effective schema.
-//
-// The upstream protocol is not configurable per target: an inbound request is
-// forwarded with the protocol it arrived on whenever the upstream speaks it.
-// Otherwise the gateway falls back in the fixed order chat.completions →
-// responses → messages → interactions and takes the first protocol the
-// upstream supports,
-// translating the payload as needed. An empty inbound protocol (used by the
-// health prober) takes that same first protocol.
 func ChooseUpstreamAPIType(schema APISchema, inbound string) string {
 	supported := schema.Protocols()
 	if len(supported) == 0 {
-		// Nothing is enabled: let the request fail upstream rather than
-		// silently picking a protocol that is marked unsupported.
 		return APIChatCompletions
 	}
 	if inbound != "" {
@@ -160,7 +129,6 @@ func ChooseUpstreamAPIType(schema APISchema, inbound string) string {
 	return supported[0]
 }
 
-// marshalAPISchema encodes a schema for a JSONB column.
 func marshalAPISchema(schema APISchema) []byte {
 	if len(schema) == 0 {
 		return []byte("{}")
@@ -172,7 +140,6 @@ func marshalAPISchema(schema APISchema) []byte {
 	return raw
 }
 
-// decodeAPISchema decodes a JSONB column, never returning nil.
 func decodeAPISchema(raw []byte) APISchema {
 	out := APISchema{}
 	if len(raw) > 0 {
@@ -180,8 +147,6 @@ func decodeAPISchema(raw []byte) APISchema {
 	}
 	return out
 }
-
-// --------------------------------------------------------- provider models
 
 const providerModelSelect = `
 SELECT id, provider_id, model_id, display_name, source, api_schema,
@@ -276,6 +241,10 @@ func (s *Store) CreateProviderModel(ctx context.Context, providerID string, in P
 	if err != nil {
 		return ProviderModel{}, err
 	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	var id string
 	err = s.pool.QueryRow(ctx, `
 INSERT INTO provider_models (provider_id, model_id, display_name, source, api_schema,
@@ -285,7 +254,7 @@ VALUES ($1,$2,$3,'manual',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
 		providerID, in.ModelID, in.DisplayName, marshalAPISchema(in.APISchema),
 		in.ContextWindow, in.MaxOutputTokens,
 		in.Cost.Currency, in.Cost.Input, in.Cost.Output, in.Cost.CacheRead, in.Cost.CacheWrite,
-		marshalCostTiers(in.Cost.Tiers), boolOr(in.Enabled, true)).Scan(&id)
+		marshalCostTiers(in.Cost.Tiers), enabled).Scan(&id)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return ProviderModel{}, fmt.Errorf("%w: model %q already exists for this provider", ErrConflict, in.ModelID)
@@ -300,6 +269,10 @@ func (s *Store) UpdateProviderModel(ctx context.Context, providerID, id string, 
 	if err != nil {
 		return ProviderModel{}, err
 	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
 	cmd, err := s.pool.Exec(ctx, `
 UPDATE provider_models SET model_id=$3, display_name=$4, api_schema=$5,
 context_window=$6, max_output_tokens=$7,
@@ -309,7 +282,7 @@ WHERE id=$1 AND provider_id=$2`,
 		id, providerID, in.ModelID, in.DisplayName, marshalAPISchema(in.APISchema),
 		in.ContextWindow, in.MaxOutputTokens,
 		in.Cost.Currency, in.Cost.Input, in.Cost.Output, in.Cost.CacheRead, in.Cost.CacheWrite,
-		marshalCostTiers(in.Cost.Tiers), boolOr(in.Enabled, true))
+		marshalCostTiers(in.Cost.Tiers), enabled)
 	if err != nil {
 		return ProviderModel{}, err
 	}
@@ -319,9 +292,6 @@ WHERE id=$1 AND provider_id=$2`,
 	return s.GetProviderModel(ctx, id)
 }
 
-// UpdateProviderModelPricing replaces the price list and the token limits of a
-// provider model. It is used by the models.dev price sync, which must not touch
-// the model's identity, API types or enabled state.
 func (s *Store) UpdateProviderModelPricing(ctx context.Context, providerID, id string, cost ModelCost, contextWindow, maxOutputTokens int) error {
 	cost, err := normalizeModelCost(cost)
 	if err != nil {
@@ -357,14 +327,11 @@ func (s *Store) DeleteProviderModel(ctx context.Context, providerID, id string) 
 	return nil
 }
 
-// DiscoveredModel is one model returned by a provider's /models endpoint.
 type DiscoveredModel struct {
 	ID          string
 	DisplayName string
 }
 
-// UpsertDiscoveredModels records models discovered from /models without
-// clobbering manual per-model overrides.
 func (s *Store) UpsertDiscoveredModels(ctx context.Context, providerID string, models []DiscoveredModel) ([]ProviderModel, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -397,10 +364,6 @@ source=CASE WHEN provider_models.source='manual' THEN 'manual' ELSE 'discovered'
 	return s.ListProviderModels(ctx, providerID)
 }
 
-// ProviderCredentials returns the decrypted connection settings for a provider,
-// used by model discovery and health checks.
-// ProviderCredentials loads a provider together with its decrypted API key and
-// proxy password.
 func (s *Store) ProviderCredentials(ctx context.Context, providerID string) (Provider, Credentials, error) {
 	p, err := s.GetProvider(ctx, providerID)
 	if err != nil {
@@ -428,8 +391,6 @@ func (s *Store) ProviderCredentials(ctx context.Context, providerID string) (Pro
 	return p, creds, nil
 }
 
-// ResolveTarget loads a runtime target and resolves its upstream protocol and
-// path from the model definition, provider-level config and built-in defaults.
 func (s *Store) ResolveTarget(ctx context.Context, targetID, inboundAPIType string) (RuntimeTarget, error) {
 	var t RuntimeTarget
 	var ct, proxyCT string
@@ -491,7 +452,6 @@ WHERE t.id=$1 AND t.enabled=TRUE AND p.enabled=TRUE
 	return t, nil
 }
 
-// normalizeModelCost validates a price list and defaults the currency.
 func normalizeModelCost(cost ModelCost) (ModelCost, error) {
 	cost.Currency = strings.ToUpper(strings.TrimSpace(cost.Currency))
 	if cost.Currency == "" {
@@ -549,9 +509,6 @@ func marshalCostTiers(tiers []CostTier) []byte {
 	return raw
 }
 
-// EffectiveCost returns the price row that applies to a request with the given
-// input token count: the highest tier whose threshold is exceeded, else the
-// flat prices.
 func (m ProviderModel) EffectiveCost(inputTokens int) CostTier {
 	chosen := CostTier{
 		Input: m.Cost.Input, Output: m.Cost.Output,

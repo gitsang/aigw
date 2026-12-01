@@ -10,18 +10,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// ModelKindProvider marks a catalog entry backed by a provider model.
 const ModelKindProvider = "provider"
 
-// ModelEntry is one provider model exposed by the gateway, reachable as
-// "{providerId}/{modelId}".
 type ModelEntry struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`
-	Enabled bool   `json:"enabled"`
-	// APISchema is the effective upstream schema: every protocol with enabled
-	// reporting whether the model can serve it, and endpoint the resolved path.
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Kind      string    `json:"kind"`
+	Enabled   bool      `json:"enabled"`
 	APISchema APISchema `json:"api_schema"`
 	CreatedAt time.Time `json:"created_at"`
 
@@ -38,9 +33,6 @@ type ModelEntry struct {
 	Cost            *ModelCost `json:"cost,omitempty"`
 }
 
-// providerModelID builds the public "{providerId}/{modelId}" identifier. The
-// provider slug is the stable id shown in the console; the name is a fallback
-// for rows created before slugs were introduced.
 func providerModelID(providerSlug, providerName, modelID string) string {
 	prefix := strings.TrimSpace(providerSlug)
 	if prefix == "" {
@@ -52,7 +44,6 @@ func providerModelID(providerSlug, providerName, modelID string) string {
 	return prefix + "/" + modelID
 }
 
-// providerModelName builds the public "{providerName}/{modelName}" display name.
 func providerModelName(providerName, displayName, modelID string) string {
 	name := strings.TrimSpace(displayName)
 	if name == "" {
@@ -65,13 +56,7 @@ func providerModelName(providerName, displayName, modelID string) string {
 	return providerName + "/" + name
 }
 
-// ListModelCatalog returns every provider model the gateway can serve, ordered
-// by provider and model id.
 func (s *Store) ListModelCatalog(ctx context.Context) ([]ModelEntry, error) {
-	return s.listProviderModelEntries(ctx)
-}
-
-func (s *Store) listProviderModelEntries(ctx context.Context) ([]ModelEntry, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT pm.id, p.id, p.slug, p.name, pm.model_id, pm.display_name, pm.source,
        pm.api_schema, p.api_schema, pm.enabled, p.enabled,
@@ -135,8 +120,6 @@ ORDER BY p.created_at ASC, pm.model_id ASC`)
 	return out, rows.Err()
 }
 
-// ModelMatch is an enabled provider model resolved from a client-supplied model
-// name by the auto model matching fallback.
 type ModelMatch struct {
 	ProviderID      string `json:"provider_id"`
 	ProviderSlug    string `json:"provider_slug"`
@@ -145,13 +128,10 @@ type ModelMatch struct {
 	ModelID         string `json:"model_id"`
 }
 
-// ID is the public model identifier: "{providerId}/{modelId}".
 func (m ModelMatch) ID() string {
 	return providerModelID(m.ProviderSlug, m.ProviderName, m.ModelID)
 }
 
-// MatchProviderModel picks the first enabled provider model whose public
-// "{providerId}/{modelId}" identifier contains the requested model name.
 func (s *Store) MatchProviderModel(ctx context.Context, query string) (ModelMatch, error) {
 	candidates, err := s.listModelMatchCandidates(ctx)
 	if err != nil {
@@ -187,8 +167,6 @@ ORDER BY p.created_at ASC, pm.model_id ASC`)
 	return out, rows.Err()
 }
 
-// matchProviderModel implements the "first model containing the requested name"
-// strategy. Matching is case-insensitive and considers the public identifier only.
 func matchProviderModel(candidates []ModelMatch, query string) (ModelMatch, bool) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
@@ -202,9 +180,6 @@ func matchProviderModel(candidates []ModelMatch, query string) (ModelMatch, bool
 	return ModelMatch{}, false
 }
 
-// ResolveModelTarget loads one provider model as a standalone runtime target.
-// It lets the gateway dispatch a request to a matched model without a routing;
-// provider-level protocol, path, retry and proxy settings still apply.
 func (s *Store) ResolveModelTarget(ctx context.Context, providerModelID, inboundAPIType string) (RuntimeTarget, error) {
 	var t RuntimeTarget
 	var apiKeyCT, proxyCT string

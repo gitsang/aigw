@@ -1,9 +1,7 @@
-/** 模型目录页、模型编辑表单与 models.dev 价格同步工具。 */
 export default {
   title: '模型目录 · aigw',
   heading: '模型目录',
-  description:
-    '网关可用的全部 Provider 模型（对外 ID 为 provider/model）。此页是只读目录，创建与编辑请到 Model Provider；请求如何命中这些模型由 Routing 决定。',
+  description: '网关可用的全部 Provider 模型。',
   stats: {
     all: '全部模型',
     allHint: '目录中的 Provider 模型',

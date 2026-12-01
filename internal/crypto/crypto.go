@@ -11,7 +11,6 @@ import (
 	"io"
 )
 
-// Cipher encrypts secrets at rest with AES-256-GCM.
 type Cipher struct {
 	aead cipher.AEAD
 }

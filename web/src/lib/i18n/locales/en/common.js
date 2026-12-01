@@ -1,9 +1,3 @@
-/**
- * Shared console vocabulary: actions, states, units and language names.
- *
- * Keep this namespace small and generic; page-specific wording belongs to that
- * page's own namespace file.
- */
 export default {
   language: {
     en: 'English',

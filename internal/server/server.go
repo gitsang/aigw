@@ -1,4 +1,3 @@
-// Package server wires HTTP routes, middleware, management API and frontend serving.
 package server
 
 import (
@@ -32,7 +31,6 @@ type Server struct {
 }
 
 func New(cfg config.Config, st *store.Store, log *slog.Logger) *Server {
-	// The price catalog is optional: an empty URL disables the sync endpoints.
 	var catalog *modelsdev.Client
 	if strings.TrimSpace(cfg.ModelsDev.URL) != "" {
 		catalog = modelsdev.NewClient(cfg.ModelsDev.URL, cfg.ModelsDev.TTL)
@@ -72,8 +70,6 @@ func (s *Server) Handler() http.Handler {
 	r.HandleFunc("/v1/interactions", s.gateway.Gateway("interactions"))
 
 	s.admin.Routes(r)
-	// The console page briefly lived at /virtual-models. Redirect old bookmarks
-	// to /routing; the console itself is a client-side SPA underneath.
 	r.Handle("/virtual-models", s.redirectToRouting())
 	r.Handle("/virtual-models/*", s.redirectToRouting())
 	r.NotFound(s.serveFrontend)
@@ -143,8 +139,6 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-// redirectToRouting permanently moves the legacy "/virtual-models" console URL
-// to the "/routing" page.
 func (s *Server) redirectToRouting() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		target := "/routing" + strings.TrimPrefix(r.URL.Path, "/virtual-models")

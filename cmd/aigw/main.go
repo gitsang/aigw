@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -16,7 +17,11 @@ import (
 )
 
 func main() {
-	configPath := flag.String("config", envOr("AIGW_CONFIG", "configs/config.yml"), "path to config file")
+	defaultConfigPath := os.Getenv("AIGW_CONFIG")
+	if defaultConfigPath == "" {
+		defaultConfigPath = "configs/config.yml"
+	}
+	configPath := flag.String("config", defaultConfigPath, "path to config file")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -50,7 +55,7 @@ func main() {
 	}
 
 	prober := health.New(st, cfg.Health.Interval, cfg.Health.Timeout, cfg.Health.Concurrency,
-		func(format string, args ...any) { log.Info("health", "message", sprintf(format, args...)) })
+		func(format string, args ...any) { log.Info("health", "message", fmt.Sprintf(format, args...)) })
 	go prober.Run(ctx)
 
 	srv := server.New(cfg, st, log)
@@ -59,15 +64,4 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("shutdown complete")
-}
-
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
-
-func sprintf(format string, args ...any) string {
-	return fmtSprintf(format, args...)
 }

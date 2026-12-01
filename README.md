@@ -5,9 +5,6 @@ OpenAI-compatible, Anthropic-compatible and Google Gemini APIs, CEL-based reques
 routing, weighted load balancing, health checks, provider-level retries, and a
 SvelteKit management console.
 
-> Status: working implementation, covered by unit tests and an end-to-end smoke test
-> against mock providers and PostgreSQL 18.
-
 ## Features
 
 - **Unified LLM entrypoint**
@@ -146,10 +143,10 @@ make run            # starts the Go backend on :8080
 # or: make dev       # backend + Vite dev server on :5173
 ```
 
-Run tests:
+Checks:
 
 ```bash
-make test
+make lint
 cd web && npm run check
 ```
 

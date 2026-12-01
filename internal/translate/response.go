@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// ParseResponse parses a non-streaming upstream response into the neutral IR.
 func ParseResponse(apiType string, body []byte) (Response, error) {
 	switch apiType {
 	case APIChat:
@@ -23,8 +22,6 @@ func ParseResponse(apiType string, body []byte) (Response, error) {
 	}
 }
 
-// parseInteractionsResponse parses a Google Gemini Interactions API response
-// (non-streaming) into the neutral IR.
 func parseInteractionsResponse(body []byte) (Response, error) {
 	var m map[string]any
 	if err := json.Unmarshal(body, &m); err != nil {
@@ -60,12 +57,8 @@ func parseInteractionsResponse(body []byte) (Response, error) {
 				Arguments: interactionsArgumentsString(step["arguments"]),
 			})
 		default:
-			// thought, thought_signature and server-side tool steps carry
-			// nothing the IR can express.
 		}
 	}
-	// A tool call always wins: the downstream clients key their follow-up
-	// request off the tool_calls finish reason.
 	if len(out.ToolCalls) > 0 {
 		out.FinishReason = "tool_calls"
 	} else if stringValue(m["status"]) == "incomplete" {
@@ -76,7 +69,6 @@ func parseInteractionsResponse(body []byte) (Response, error) {
 	return out, nil
 }
 
-// parseRFC3339 reads an RFC3339 timestamp and returns it as Unix seconds.
 func parseRFC3339(v any) int64 {
 	s, ok := v.(string)
 	if !ok || s == "" {
@@ -254,7 +246,6 @@ func upstreamStopReason(finish string) string {
 	}
 }
 
-// BuildResponse serializes the neutral IR into a downstream API response.
 func BuildResponse(apiType string, r Response, requestedModel string) ([]byte, error) {
 	if r.ID == "" {
 		r.ID = randomID(apiType)
@@ -280,8 +271,6 @@ func BuildResponse(apiType string, r Response, requestedModel string) ([]byte, e
 	}
 }
 
-// buildInteractionsResponse renders the IR as a Google Gemini Interactions API
-// Interaction resource.
 func buildInteractionsResponse(r Response, model string) ([]byte, error) {
 	steps := []map[string]any{}
 	if r.Content != "" || len(r.ToolCalls) == 0 {

@@ -1,8 +1,7 @@
-/** Chinese messages for the logs console page. */
 export default {
   title: '日志与统计 · aigw',
   heading: '日志与统计',
-  description: '统一观测所有 API 调用、路由尝试、Token 用量与成本。数据每 15 秒自动刷新。',
+  description: '统一观测所有 API 调用、路由尝试、Token 用量与成本。',
   updatedAt: '更新于 {time}',
   range: {
     '1h': '近 1 小时',
@@ -27,7 +26,7 @@ export default {
     title: '请求趋势',
     description: '按小时聚合的请求量',
     emptyTitle: '暂无趋势数据',
-    emptyDescription: '当前时间窗口内还没有请求。'
+    emptyDescription: '当前时间窗口内暂无请求。'
   },
   chart: {
     requests: '请求数',
@@ -59,7 +58,7 @@ export default {
     fallback: 'fallback',
     stream: 'stream',
     emptyTitle: '暂无日志',
-    emptyDescription: '通过网关发起一次调用后，即可在这里看到完整请求链路。',
+    emptyDescription: '网关调用记录展示在这里。',
     footerInfo: '共 {total} 条 · 当前 {shown} 条',
     previous: '上一页',
     next: '下一页'

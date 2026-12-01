@@ -5,9 +5,6 @@
 
   let { class: className = '' } = $props();
 
-  // The trigger renders the active language's own name; deriving it from the
-  // locale (rather than from the mounted items) keeps it correct before the
-  // select is opened for the first time.
   const currentLabel = $derived(t(`common.language.${i18n.locale}`));
 </script>
 

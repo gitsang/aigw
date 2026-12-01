@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,7 +60,6 @@ func apiTypeForPath(path string) string {
 	}
 }
 
-// Gateway handles an inbound LLM API request.
 func (a *App) Gateway(apiType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -88,7 +89,7 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 			writeGatewayError(w, apiType, http.StatusBadRequest, "invalid_request_error", "model is required")
 			return
 		}
-		if len(apiKey.AllowedModels) > 0 && !contains(apiKey.AllowedModels, req.Model) {
+		if len(apiKey.AllowedModels) > 0 && !slices.Contains(apiKey.AllowedModels, req.Model) {
 			writeGatewayError(w, apiType, http.StatusForbidden, "model_not_allowed",
 				fmt.Sprintf("API key is not allowed to use model %q", req.Model))
 			return
@@ -190,9 +191,6 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 	}
 }
 
-// splitRequestedModel splits the client-supplied model at the first "/": the
-// prefix names the provider (empty when there is no slash) and the remainder is
-// the model id. These are the `provider` and `model` variables of routing rules.
 func splitRequestedModel(requested string) (provider, model string) {
 	requested = strings.TrimSpace(requested)
 	if i := strings.Index(requested, "/"); i >= 0 {
@@ -201,17 +199,6 @@ func splitRequestedModel(requested string) (provider, model string) {
 	return "", requested
 }
 
-// resolveRouting picks the routing rule that serves a request. The requested
-// model is split into provider / model id, then every enabled routing is
-// evaluated in priority order (higher first, ties by creation order — the
-// order ListRoutings returns) against {provider, model, api_schema}; the first
-// match wins. An empty rules expression matches everything, and its default
-// priority of 0 makes such catch-alls match last.
-//
-// When no routing matches, the optional auto model matching fallback dispatches
-// the request to the first provider model whose public id contains the requested
-// name. The returned autoTarget is non-nil only in that case; the routing is
-// then a synthetic single-target one named "auto-match".
 func (a *App) resolveRouting(ctx context.Context, requestedModel, inboundAPIType string) (store.Routing, *store.RuntimeTarget, error) {
 	provider, model := splitRequestedModel(requestedModel)
 	routings, err := a.store.ListRoutings(ctx)
@@ -247,11 +234,8 @@ func (a *App) resolveRouting(ctx context.Context, requestedModel, inboundAPIType
 	return autoMatchRouting(target), &target, nil
 }
 
-// autoMatchModelName labels the request log of an auto-matched dispatch.
 const autoMatchModelName = "auto-match"
 
-// autoMatchRouting wraps a resolved provider model in a single-target routing
-// so the LB/fallback runner can execute it unchanged.
 func autoMatchRouting(target store.RuntimeTarget) store.Routing {
 	return store.Routing{
 		Name:    autoMatchModelName,
@@ -277,8 +261,6 @@ func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPIType
 }
 
 func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtimeTarget store.RuntimeTarget, state *attemptState) router.AttemptOutcome {
-	// Track the attempted provider even if this attempt fails, so the request
-	// log can attribute the failure to a provider.
 	*state = attemptState{target: runtimeTarget}
 	body, err := translate.BuildUpstreamRequest(runtimeTarget.APIType, req, runtimeTarget.UpstreamModel)
 	if err != nil {
@@ -377,7 +359,6 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType str
 	for {
 		ev, err := state.reader.Next()
 		if err == io.EOF {
-			// Let the converter emit a terminating [DONE] for chat streams.
 			process(sse.Event{Data: []byte("[DONE]")})
 			break
 		}
@@ -405,9 +386,6 @@ func writeStreamError(w *sse.Writer, apiType, msg string) {
 	case translate.APIResponses:
 		_ = w.WriteEvent("error", map[string]any{"type": "error", "message": msg, "code": "upstream_error"})
 	case translate.APIInteractions:
-		// The SSE response has already been opened with HTTP 200, so the
-		// failure is reported in-band. Google's error event carries the same
-		// error envelope as the JSON API plus the event_type marker.
 		body := googleErrorBody(http.StatusInternalServerError, msg)
 		body["event_type"] = "error"
 		_ = w.WriteEvent("error", body)
@@ -434,17 +412,14 @@ func isRetryableStatus(status int) bool {
 	return status >= 500
 }
 
-// calculateCost prices a request against the model's effective tier. Prompt
-// tokens are split into fresh input, cache reads and cache writes so each can
-// be billed at its own rate.
 func calculateCost(target store.RuntimeTarget, usage translate.Usage) float64 {
 	if target.Cost.Currency == "" {
 		return 0
 	}
 	price := effectiveCostTier(target.Cost, usage.PromptTokens)
-	cached := minInt(usage.CacheReadTokens, usage.PromptTokens)
+	cached := min(usage.CacheReadTokens, usage.PromptTokens)
 	cacheRead := float64(cached)
-	cacheWrite := float64(minInt(usage.CacheWriteTokens, usage.PromptTokens-cached))
+	cacheWrite := float64(min(usage.CacheWriteTokens, usage.PromptTokens-cached))
 	freshInput := float64(usage.PromptTokens) - cacheRead - cacheWrite
 	if freshInput < 0 {
 		freshInput = 0
@@ -455,7 +430,6 @@ func calculateCost(target store.RuntimeTarget, usage translate.Usage) float64 {
 		cacheWrite*price.CacheWrite) / 1e6
 }
 
-// effectiveCostTier picks the tier whose threshold the request exceeded.
 func effectiveCostTier(cost store.ModelCost, inputTokens int) store.CostTier {
 	chosen := store.CostTier{
 		Input: cost.Input, Output: cost.Output,
@@ -469,13 +443,6 @@ func effectiveCostTier(cost store.ModelCost, inputTokens int) store.CostTier {
 	return chosen
 }
 
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func (a *App) authenticateAPIKey(r *http.Request) (store.APIKey, error) {
 	key := inboundAPIKey(r)
 	if key == "" {
@@ -484,9 +451,6 @@ func (a *App) authenticateAPIKey(r *http.Request) (store.APIKey, error) {
 	return a.store.AuthenticateAPIKey(r.Context(), key)
 }
 
-// inboundAPIKey extracts the gateway API key from the request headers. Google
-// Gemini clients use x-goog-api-key; Anthropic clients use x-api-key; everyone
-// else uses Authorization: Bearer.
 func inboundAPIKey(r *http.Request) string {
 	key := ""
 	if auth := r.Header.Get("Authorization"); strings.HasPrefix(auth, "Bearer ") {
@@ -505,23 +469,21 @@ func writeGatewayError(w http.ResponseWriter, apiType string, status int, code, 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if apiType == translate.APIMessages {
-		writeJSON(w, map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"type":  "error",
 			"error": map[string]any{"type": code, "message": message},
 		})
 		return
 	}
 	if apiType == translate.APIInteractions {
-		writeJSON(w, googleErrorBody(status, message))
+		_ = json.NewEncoder(w).Encode(googleErrorBody(status, message))
 		return
 	}
-	writeJSON(w, map[string]any{
+	_ = json.NewEncoder(w).Encode(map[string]any{
 		"error": map[string]any{"message": message, "type": code, "code": code},
 	})
 }
 
-// googleErrorBody renders Google's standard error envelope, deriving the
-// canonical status string from the HTTP status code.
 func googleErrorBody(status int, message string) map[string]any {
 	return map[string]any{
 		"error": map[string]any{
@@ -532,7 +494,6 @@ func googleErrorBody(status int, message string) map[string]any {
 	}
 }
 
-// googleErrorStatus maps an HTTP status to the Google API status string.
 func googleErrorStatus(status int) string {
 	switch status {
 	case http.StatusBadRequest:
@@ -558,24 +519,11 @@ func googleErrorStatus(status int) string {
 	}
 }
 
-func writeJSON(w http.ResponseWriter, v any) {
-	_ = jsonEncoder(w).Encode(v)
-}
-
-func contains(list []string, item string) bool {
-	for _, v := range list {
-		if v == item {
-			return true
-		}
-	}
-	return false
-}
-
 func clientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		return strings.TrimSpace(strings.Split(xff, ",")[0])
 	}
-	host, _, err := splitHostPort(r.RemoteAddr)
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil {
 		return host
 	}
@@ -588,12 +536,4 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
-}
-
-func parsePositiveInt(v string, fallback int) int {
-	n, err := strconv.Atoi(v)
-	if err != nil || n <= 0 {
-		return fallback
-	}
-	return n
 }

@@ -1,11 +1,5 @@
 import { t } from '$lib/i18n/index.svelte.js';
 
-/**
- * Parse a token budget such as "256K", "1M" or "131072".
- *
- * Binary units: 1K = 1024, 1M = 1024K = 1048576. Returns NaN when the input is
- * not a valid budget so callers can show a validation error.
- */
 export function parseTokenBudget(input) {
   const raw = String(input ?? '').trim();
   if (raw === '') return 0;
@@ -18,7 +12,6 @@ export function parseTokenBudget(input) {
   return Math.round(value);
 }
 
-/** Render a token budget using the shortest exact K/M form. */
 export function formatTokenBudget(tokens) {
   const value = Number(tokens) || 0;
   if (value <= 0) return '';
@@ -27,7 +20,6 @@ export function formatTokenBudget(tokens) {
   return String(value);
 }
 
-/** Empty editable model row. */
 export function blankModel() {
   return {
     model_id: '',
@@ -46,7 +38,6 @@ export function blankModel() {
   };
 }
 
-/** Map an API model record onto the editable row shape. */
 export function modelToForm(model) {
   const cost = model.cost || {};
   return {
@@ -54,7 +45,7 @@ export function modelToForm(model) {
     display_name: model.display_name ?? '',
     context_window: formatTokenBudget(model.context_window),
     max_output_tokens: formatTokenBudget(model.max_output_tokens),
-    // Stored as-is: an empty schema means "inherit from the provider".
+
     api_schema: model.api_schema || {},
     cost: {
       currency: cost.currency || 'USD',
@@ -74,14 +65,6 @@ export function modelToForm(model) {
   };
 }
 
-/**
- * Convert an editable model row into the admin API payload.
- *
- * The API schema is kept out of the editor on purpose: the provider-level
- * schema already covers the common case and the gateway validates support. The
- * value is passed through untouched so an unset model schema keeps inheriting
- * from its provider.
- */
 export function modelToPayload(form) {
   return {
     model_id: (form.model_id || '').trim(),
@@ -109,7 +92,6 @@ export function modelToPayload(form) {
   };
 }
 
-/** Validate an editable model row, returning a list of messages. */
 export function validateModel(form) {
   const errors = [];
   if (!(form.model_id || '').trim()) errors.push(t('models.form.modelIdRequired'));
@@ -153,7 +135,6 @@ export function validateModel(form) {
   return errors;
 }
 
-/** Blank tier row for the cost editor. */
 export function blankTier() {
   return {
     input_tokens_above: '',

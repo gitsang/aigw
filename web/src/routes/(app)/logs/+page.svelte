@@ -42,9 +42,6 @@
     { value: '30d', labelKey: 'logs.range.30d' }
   ];
 
-  // Protocol filter. The stored value stays the raw backend protocol
-  // (`chat.completions`, …) while the label mirrors the rest of the console, so
-  // the closed trigger, the open option list and the table badge all agree.
   const API_TYPE_ITEMS = $derived([
     { value: '', label: t('logs.table.allApis') },
     ...API_PROTOCOLS.map((protocol) => ({ value: protocol.value, label: protocol.label }))
@@ -144,7 +141,7 @@
   });
 
   $effect(() => {
-    // Reload aggregates whenever the selected window changes (also runs once on mount).
+
     range;
     loadStats();
   });

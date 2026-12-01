@@ -54,7 +54,6 @@
   } from '$lib/provider-form.js';
   import { API_PROTOCOLS } from '$lib/api-schema.js';
 
-  // Labels are translation keys resolved at render time so they follow the locale.
   const AUTH_OPTIONS = [
     { value: 'bearer', labelKey: 'providers.basic.auth.bearer' },
     { value: 'x-api-key', labelKey: 'providers.basic.auth.xApiKey' },
@@ -77,9 +76,6 @@
     { value: 'models', labelKey: 'providers.tabs.models', icon: BoxIcon }
   ];
 
-  // The same `{ value, label }` pair feeds both `Select.Root items` (which lets
-  // bits-ui render the closed trigger from data) and the option list, so the
-  // trigger and the opened menu can never disagree, and both follow the locale.
   const authItems = $derived(
     AUTH_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))
   );
@@ -112,7 +108,7 @@
   let deleting = $state(false);
 
   const selected = $derived(providers.find((p) => p.id === selectedId) ?? null);
-  // Any nested edit (API protocol toggles, header rows) changes this signature.
+
   const signature = $derived(formSignature(form, headerRows));
   const dirty = $derived(baseline !== '' && signature !== baseline);
   const edited = $derived(
@@ -152,8 +148,7 @@
         baseline = '';
         return;
       }
-      // Keep the current selection when it still exists, otherwise fall back to
-      // the first provider so the detail pane is never empty on load.
+
       const existing = items.find((p) => p.id === selectedId);
       applyProvider(existing ?? items[0]);
     } catch (e) {
@@ -273,7 +268,6 @@
 {/if}
 
 <div class="grid gap-3 lg:grid-cols-[264px_minmax(0,1fr)] lg:items-start">
-  <!-- secondary sidebar: provider list -->
   <aside class="flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card lg:sticky lg:top-16">
     <div class="space-y-2 border-b p-2.5">
       <div class="flex items-center justify-between gap-2">
@@ -358,7 +352,6 @@
     </div>
   </aside>
 
-  <!-- detail pane -->
   {#if !providers.length && !loading}
     <Card.Root>
       <Card.Content>
@@ -428,7 +421,6 @@
         </div>
 
         <div class="p-3">
-          <!-- ---------------------------------------------------- basics -->
           <Tabs.Content value="basic" class="space-y-4">
             <div class="grid gap-3 sm:grid-cols-2">
               <div class="grid gap-1.5">
@@ -557,7 +549,6 @@
             </div>
           </Tabs.Content>
 
-          <!-- ---------------------------------------------------- models -->
           <Tabs.Content value="models">
             {#if selected}
               <ProviderModels
@@ -568,7 +559,6 @@
             {/if}
           </Tabs.Content>
 
-          <!-- ---------------------------------------------------- request -->
           <Tabs.Content value="request" class="space-y-4">
             <div class="grid gap-3 sm:grid-cols-2">
               <div class="grid gap-1.5">
@@ -666,7 +656,6 @@
             />
           </Tabs.Content>
 
-          <!-- ---------------------------------------------------- proxy -->
           <Tabs.Content value="proxy" class="space-y-4">
             <div class="grid gap-3 sm:grid-cols-2">
               <div class="grid gap-1.5">
@@ -762,7 +751,6 @@
               </Alert>
             {/if}
           </Tabs.Content>
-
 
         </div>
       </Tabs.Root>

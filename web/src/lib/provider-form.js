@@ -1,8 +1,6 @@
-import { api } from '$lib/api';
 import { t } from '$lib/i18n/index.svelte.js';
 import { blankAPISchema, apiSchemaToForm, formToAPISchema } from './api-schema.js';
 
-/** Empty provider form, mirroring the admin API payload. */
 export function blankProvider() {
   return {
     slug: '',
@@ -11,7 +9,7 @@ export function blankProvider() {
     base_url: '',
     auth_type: 'bearer',
     api_key: '',
-    // { 'chat.completions': { enabled, endpoint }, ... }
+
     api_schema: blankAPISchema(),
     headers: {},
     timeout_ms: 120000,
@@ -28,7 +26,6 @@ export function blankProvider() {
   };
 }
 
-/** Map an API provider record onto the editable form shape. */
 export function providerToForm(provider) {
   const form = blankProvider();
   form.slug = provider.slug ?? '';
@@ -47,13 +44,11 @@ export function providerToForm(provider) {
   form.proxy_url = provider.proxy_url || '';
   form.proxy_username = provider.proxy_username || '';
   form.enabled = provider.enabled;
-  // Rehydrate the configured upstream protocols; a provider without an explicit
-  // schema keeps every protocol enabled with the built-in default endpoint.
+
   form.api_schema = apiSchemaToForm(provider.api_schema);
   return form;
 }
 
-/** Convert the editable form back into the admin API payload. */
 export function formToPayload(form) {
   return {
     slug: (form.slug || '').trim(),
@@ -79,10 +74,6 @@ export function formToPayload(form) {
   };
 }
 
-/**
- * Validate a form, returning { tab, message } entries so the UI can jump to the
- * offending tab instead of failing at submit time.
- */
 export function validateProvider(form) {
   const errors = [];
   if (!form.name.trim()) {
@@ -113,17 +104,14 @@ export function validateProvider(form) {
   return errors;
 }
 
-/** Snapshot of editable state, used for dirty tracking. */
 export function formSignature(form, headerRows) {
   return JSON.stringify({ form, headerRows });
 }
 
-/** Convert a header map into editable rows. */
 export function mapToRows(map) {
   return Object.entries(map || {}).map(([name, value]) => ({ name, value: String(value) }));
 }
 
-/** Convert editable rows into a header map, dropping rows without a name. */
 export function rowsToMap(rows) {
   const out = {};
   for (const row of rows || []) {
@@ -134,7 +122,6 @@ export function rowsToMap(rows) {
   return out;
 }
 
-/** Human-friendly millisecond formatting for summaries. */
 export function formatDuration(ms) {
   const value = Number(ms) || 0;
   if (value <= 0) return '—';
@@ -144,9 +131,4 @@ export function formatDuration(ms) {
   }
   if (value < 60000) return `${Number((value / 1000).toFixed(1))}s`;
   return `${Math.round(value / 1000)}s`;
-}
-
-/** Load every provider from the admin API. */
-export async function loadProviders() {
-  return api('/api/admin/providers');
 }
