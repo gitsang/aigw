@@ -164,6 +164,11 @@ func (s *Server) serveFrontend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if info, err := os.Stat(file); err == nil && !info.IsDir() {
+		if strings.HasPrefix(clean, "/_app/immutable/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		http.ServeFile(w, r, file)
 		return
 	}
@@ -174,5 +179,6 @@ func (s *Server) serveFrontend(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "aigw API is running. Frontend build not found; run `make web` or use the Vite dev server.")
 		return
 	}
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, index)
 }
