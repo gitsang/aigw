@@ -83,7 +83,16 @@
     if (!trimmed) return null;
     const quotes = (trimmed.match(/(?<!\\)"/g) || []).length;
     if (quotes % 2 === 1) return null;
-    if (/[(&|!<>=+\-*/,:.]$/.test(trimmed)) return null;
+    const partial = trimmed.match(/[=!<>|&]+$/);
+    if (partial) {
+      const from = context.pos - partial[0].length;
+      const head = trimmed.slice(0, -partial[0].length).trimEnd();
+      if (/\b(model|provider|api_schema)$/.test(head) || /["')\]]$/.test(head)) {
+        return { from, options: operators, validFor: /^[=!<>&|?]*$/ };
+      }
+      return null;
+    }
+    if (/[(&+\-*/,:.]$/.test(trimmed)) return null;
     if (/\b(model|provider|api_schema)$/.test(trimmed) || /["')\]]$/.test(trimmed)) {
       return { from: context.pos, options: operators, validFor: /^[=!<>&|?]*$/ };
     }
