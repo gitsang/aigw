@@ -117,6 +117,7 @@
       renameEnabled: false,
       definitionEnabled: false,
       codeActionsEnabled: false,
+      completionMatchBefore: /(\w+|\w+\.|\/|,|\s|[=!<>|&])$/,
       completionConfig: { override: [operatorCompletion] }
     });
     view.dispatch({ effects: languageConf.reconfigure(extensions) });
