@@ -62,6 +62,34 @@
     return url.toString();
   }
 
+  const operators = [
+    { label: '==', detail: 'equal' },
+    { label: '!=', detail: 'not equal' },
+    { label: '&&', detail: 'and' },
+    { label: '||', detail: 'or' },
+    { label: 'in', detail: 'membership' },
+    { label: '<', detail: 'less than' },
+    { label: '<=', detail: 'less or equal' },
+    { label: '>', detail: 'greater than' },
+    { label: '>=', detail: 'greater or equal' },
+    { label: '!', detail: 'not' },
+    { label: '? :', detail: 'ternary', apply: '? ' }
+  ];
+
+  function operatorCompletion(context) {
+    const upto = context.state.doc.sliceString(0, context.pos);
+    if (!context.explicit && !/\s$/.test(upto)) return null;
+    const trimmed = upto.trimEnd();
+    if (!trimmed) return null;
+    const quotes = (trimmed.match(/(?<!\\)"/g) || []).length;
+    if (quotes % 2 === 1) return null;
+    if (/[(&|!<>=+\-*/,:.]$/.test(trimmed)) return null;
+    if (/\b(model|provider|api_schema)$/.test(trimmed) || /["')\]]$/.test(trimmed)) {
+      return { from: context.pos, options: operators, validFor: /^[=!<>&|?]*$/ };
+    }
+    return null;
+  }
+
   function connectLSP() {
     const documentUri = `file:///rule-${Math.random().toString(36).slice(2)}.cel`;
     transport = new WebSocketTransport(lspURL());
@@ -79,7 +107,8 @@
       allowHTMLContent: false,
       renameEnabled: false,
       definitionEnabled: false,
-      codeActionsEnabled: false
+      codeActionsEnabled: false,
+      completionConfig: { override: [operatorCompletion] }
     });
     view.dispatch({ effects: languageConf.reconfigure(extensions) });
   }
