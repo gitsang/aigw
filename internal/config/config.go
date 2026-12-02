@@ -19,6 +19,7 @@ type Config struct {
 	Gateway   GatewayConfig   `yaml:"gateway"`
 	ModelsDev ModelsDevConfig `yaml:"modelsdev"`
 	Web       WebConfig       `yaml:"web"`
+	LSP       LSPConfig       `yaml:"lsp"`
 
 	LegacyRouting *GatewayConfig `yaml:"routing,omitempty"`
 }
@@ -58,6 +59,10 @@ type WebConfig struct {
 	Dir string `yaml:"dir"`
 }
 
+type LSPConfig struct {
+	CELBinary string `yaml:"cel_binary"`
+}
+
 type ModelsDevConfig struct {
 	URL string        `yaml:"url"`
 	TTL time.Duration `yaml:"ttl"`
@@ -90,6 +95,7 @@ func Default() Config {
 			TTL: 6 * time.Hour,
 		},
 		Web: WebConfig{Dir: "./web/build"},
+		LSP: LSPConfig{CELBinary: "cells"},
 	}
 }
 
@@ -175,6 +181,7 @@ func applyEnv(cfg *Config) {
 	setInt("AIGW_HEALTH_CONCURRENCY", &cfg.Health.Concurrency)
 	setDuration("AIGW_REQUEST_TIMEOUT", &cfg.Gateway.RequestTimeout)
 	setString("AIGW_MODELSDEV_URL", &cfg.ModelsDev.URL)
+	setString("AIGW_LSP_CEL_BINARY", &cfg.LSP.CELBinary)
 	setDuration("AIGW_MODELSDEV_TTL", &cfg.ModelsDev.TTL)
 	if v, ok := os.LookupEnv("AIGW_CORS_ORIGINS"); ok {
 		var origins []string

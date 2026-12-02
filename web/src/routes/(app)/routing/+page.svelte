@@ -27,6 +27,7 @@
   import PageHeader from '$lib/components/app/page-header.svelte';
   import StatusBadge from '$lib/components/app/status-badge.svelte';
   import ConfirmDialog from '$lib/components/app/confirm-dialog.svelte';
+  import CelEditor from '$lib/components/app/cel-editor.svelte';
 
   const blankTarget = (role = 'lb') => ({
     role,
@@ -462,12 +463,7 @@
           >{t('routing.form.rulesHint')}</span
         >
       </Label>
-      <Input
-        id="r-rules"
-        class="font-mono"
-        bind:value={form.rules}
-        placeholder={'model == "gpt-4o"'}
-      />
+      <CelEditor id="r-rules" bind:value={form.rules} placeholder={'model == "gpt-4o"'} />
       <p class="text-[10.5px] text-muted-foreground">{t('routing.form.rulesVars')}</p>
     </div>
 

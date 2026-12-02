@@ -15,10 +15,15 @@ COPY internal/ ./internal/
 COPY pkg/ ./pkg/
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aigw ./cmd/aigw
 
+FROM golang:1.27-alpine AS cells-builder
+ARG GOPROXY
+RUN CGO_ENABLED=0 GOOS=linux go install -trimpath -ldflags="-s -w" go.vanburen.xyz/cells/cmd/cells@v0.6.0
+
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata && addgroup -S aigw && adduser -S -G aigw aigw
 WORKDIR /app
 COPY --from=go-builder /out/aigw /usr/local/bin/aigw
+COPY --from=cells-builder /go/bin/cells /usr/local/bin/cells
 COPY --from=web-builder /src/web/build /app/web/build
 COPY configs/config.example.yml /app/configs/config.yml
 COPY configs/config.example.yml /app/configs/config.example.yml

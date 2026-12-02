@@ -15,6 +15,7 @@ import (
 	"github.com/gitsang/aigw/internal/admin"
 	"github.com/gitsang/aigw/internal/app"
 	"github.com/gitsang/aigw/internal/config"
+	"github.com/gitsang/aigw/internal/lsp"
 	"github.com/gitsang/aigw/internal/modelsdev"
 	"github.com/gitsang/aigw/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -70,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	r.HandleFunc("/v1/interactions", s.gateway.Gateway("interactions"))
 
 	s.admin.Routes(r)
+	r.Handle("/api/admin/lsp/cel", lsp.New(s.cfg.LSP.CELBinary, s.cfg.Server.AdminToken, s.log))
 	r.Handle("/virtual-models", s.redirectToRouting())
 	r.Handle("/virtual-models/*", s.redirectToRouting())
 	r.NotFound(s.serveFrontend)

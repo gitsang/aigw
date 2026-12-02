@@ -23,7 +23,10 @@ SvelteKit management console.
   - Each routing has `enabled`, `name`, `description`, `rules`, `priority` and
     `targets` (edited on the console's **Routing** page).
   - `rules` is a [CEL](https://cel.dev) expression over three string variables:
-    `provider`, `model` and `api_schema`. The requested model is split at the
+    `provider`, `model` and `api_schema`. The rule editor has IDE-style
+    autocompletion, hover and diagnostics, powered by the
+    [cells](https://github.com/stefanvanburen/cells) language server (same
+    cel-go engine as the gateway) over a WebSocket LSP bridge. The requested model is split at the
     first `/` into provider and model id; `api_schema` is the inbound protocol
     (`chat.completions`, `responses`, `messages`, `interactions`). An empty
     expression matches every request.
@@ -94,6 +97,7 @@ internal/
   health/             periodic upstream health prober
   router/             weighted LB and ordered fallback execution
   rules/              CEL compilation/evaluation of routing rules
+  lsp/                WebSocket ⇄ stdio bridge to the cells CEL language server
   server/             chi router, middleware, static frontend serving
   store/              pgx pool, schema, queries
   translate/          Chat Completions ⇄ Responses ⇄ Messages ⇄ Interactions IR + SSE conversion
@@ -177,6 +181,7 @@ value can also be set with environment variables such as:
 | `AIGW_HEALTH_INTERVAL` | health check interval, e.g. `1m` |
 | `AIGW_REQUEST_TIMEOUT` | per-request timeout |
 | `AIGW_MODELSDEV_URL` | models.dev catalog URL (empty disables price sync) |
+| `AIGW_LSP_CEL_BINARY` | path to the `cells` CEL language server binary |
 | `AIGW_MODELSDEV_TTL` | how long the catalog stays cached, e.g. `6h` |
 | `AIGW_CORS_ORIGINS` | comma-separated CORS origins |
 
