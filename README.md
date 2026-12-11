@@ -123,15 +123,32 @@ client → API key auth → protocol parse (IR)
 
 ### Docker Compose (recommended)
 
+The stack is split into two images: `Containerfile.backend` (Go gateway, no
+frontend) and `Containerfile.web` (nginx serving the SPA and proxying the API).
+Pick the compose file that matches your edge:
+
+| File | Edge | Use when |
+| --- | --- | --- |
+| `compose.traefik-labels.example.yml` | Traefik, routes as docker labels | You already run Traefik (this is what the repo's `compose.yml` uses) |
+| `compose.traefik.example.yml` | Traefik, routes in a file provider | You prefer declarative routing files over labels |
+| `compose.nginx.example.yml` | nginx only, no Traefik | Single box, no orchestrator |
+
 ```bash
-cp compose.example.yml compose.yml
-# edit the admin token and encryption key
+cp compose.traefik-labels.example.yml compose.yml
+# edit the admin token, encryption key and DOMAIN
 docker compose -f compose.yml up -d --build
 ```
 
-Open <http://localhost:8080>, log in with `AIGW_ADMIN_TOKEN` (default `change-me`),
+Open <https://${DOMAIN}>, log in with `AIGW_ADMIN_TOKEN` (default `change-me`),
 then add a provider, its models, and an API key. Add a routing rule when you
 want load balancing, fallbacks or model-name rewriting.
+
+With `compose.nginx.example.yml` there is no TLS: open <http://localhost:8080>
+instead, and the backend port is never published.
+
+`Containerfile` is the legacy all-in-one image (frontend baked into the Go
+image, single container). It still builds, but the split images are what the
+compose files use.
 
 ### Local development
 
