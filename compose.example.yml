@@ -1,3 +1,8 @@
+# Legacy single-image example (frontend baked into the Go image).
+# Prefer the split-image examples:
+#   compose.traefik-labels.example.yml  (Traefik, docker labels)
+#   compose.traefik.example.yml         (Traefik, file provider)
+#   compose.nginx.example.yml           (nginx edge, no Traefik)
 services:
   postgres:
     container_name: aigw-postgres
@@ -43,10 +48,10 @@ services:
       retries: 6
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.to-saigw.rule=Host(`${DOMAIN}`)"
-      - "traefik.http.routers.to-saigw.tls.certResolver=aliResolver"
-      - "traefik.http.routers.to-saigw.service=saigw"
-      - "traefik.http.services.saigw.loadBalancer.server.url=http://saigw:8080"
+      - "traefik.http.routers.to-aigw.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.to-aigw.tls.certResolver=aliResolver"
+      - "traefik.http.routers.to-aigw.service=aigw"
+      - "traefik.http.services.aigw.loadBalancer.server.port=8080"
 
 networks:
   traefik_proxy:
