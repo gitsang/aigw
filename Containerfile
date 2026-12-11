@@ -1,23 +1,32 @@
 FROM node:22-alpine AS web-builder
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+RUN --mount=type=cache,target=/root/.npm \
+    if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.25-alpine AS go-builder
+FROM golang:1.27-alpine AS go-builder
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
 RUN apk add --no-cache ca-certificates git
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY pkg/ ./pkg/
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aigw ./cmd/aigw
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aigw ./cmd/aigw
 
 FROM golang:1.27-alpine AS cells-builder
-ARG GOPROXY
-RUN CGO_ENABLED=0 GOOS=linux go install -trimpath -ldflags="-s -w" go.vanburen.xyz/cells/cmd/cells@v0.6.0
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go install -trimpath -ldflags="-s -w" go.vanburen.xyz/cells/cmd/cells@v0.6.0
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata && addgroup -S aigw && adduser -S -G aigw aigw

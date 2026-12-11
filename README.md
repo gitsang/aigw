@@ -135,7 +135,7 @@ want load balancing, fallbacks or model-name rewriting.
 
 ### Local development
 
-Requirements: Go 1.25+, Node 22+, PostgreSQL 18.
+Requirements: Go 1.27+, Node 22+, PostgreSQL 18.
 
 ```bash
 cp configs/config.example.yml configs/config.yml

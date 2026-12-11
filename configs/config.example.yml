@@ -34,9 +34,6 @@ modelsdev:
   url: "https://models.dev/api.json"
   ttl: 6h
 
-web:
-  dir: "./web/build"
-
 # CEL language server for the routing rule editor's autocompletion. The binary
 # ships in the container image; set an absolute path when running outside it.
 lsp:

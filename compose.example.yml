@@ -30,7 +30,6 @@ services:
       - traefik_proxy
       - aigw_internal
     environment:
-      AIGW_WEB_DIR: /app/web/build
       AIGW_CONFIG: /app/configs/config.yml
       AIGW_SERVER_ADDRESS: ":8080"
       AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
