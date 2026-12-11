@@ -19,10 +19,9 @@ configs/config.yml
 compose.yml
 *.local
 
-# local debate/decision records
-.team-debate/
-
-# editor / OS
+# editor / OS / Agents
 .DS_Store
 .idea/
 .vscode/
+.team-debate/
+.pi
