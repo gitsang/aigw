@@ -51,7 +51,8 @@ dev:
 	wait
 
 container:
-	docker build -f Containerfile -t aigw:latest .
+	docker build -f Containerfile.backend -t aigw-backend:latest .
+	docker build -f Containerfile.web -t aigw-web:latest .
 
 clean:
 	rm -rf $(BIN_DIR) $(WEB_DIR)/build $(WEB_DIR)/.svelte-kit $(WEB_DIR)/node_modules

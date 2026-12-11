@@ -45,13 +45,24 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      - name: Build image
+      - name: Build backend image
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Containerfile
+          file: ./Containerfile.backend
           push: false
           load: false
-          tags: aigw:ci
-          cache-from: type=gha,scope=aigw
-          cache-to: type=gha,mode=max,scope=aigw
+          tags: aigw-backend:ci
+          cache-from: type=gha,scope=aigw-backend
+          cache-to: type=gha,mode=max,scope=aigw-backend
+
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Containerfile.web
+          push: false
+          load: false
+          tags: aigw-web:ci
+          cache-from: type=gha,scope=aigw-web
+          cache-to: type=gha,mode=max,scope=aigw-web

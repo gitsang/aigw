@@ -1,0 +1,37 @@
+# Go backend image only -- contains NO frontend.
+# The SPA is served by the separate image built from Containerfile.web (nginx).
+# The Go server's SPA fallback therefore has no /app/web/build and returns 503;
+# that is expected: nginx in front serves the static assets and proxies the API.
+FROM golang:1.27-alpine AS go-builder
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
+RUN apk add --no-cache ca-certificates git
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
+COPY pkg/ ./pkg/
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aigw ./cmd/aigw
+
+FROM golang:1.27-alpine AS cells-builder
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux go install -trimpath -ldflags="-s -w" go.vanburen.xyz/cells/cmd/cells@v0.6.0
+
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates tzdata && addgroup -S aigw && adduser -S -G aigw aigw
+WORKDIR /app
+COPY --from=go-builder /out/aigw /usr/local/bin/aigw
+COPY --from=cells-builder /go/bin/cells /usr/local/bin/cells
+COPY configs/config.example.yml /app/configs/config.yml
+COPY configs/config.example.yml /app/configs/config.example.yml
+USER aigw
+EXPOSE 8080
+ENV AIGW_CONFIG=/app/configs/config.yml
+ENTRYPOINT ["/usr/local/bin/aigw"]
