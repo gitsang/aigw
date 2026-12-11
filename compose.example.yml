@@ -1,22 +1,24 @@
 services:
   postgres:
+    container_name: aigw-postgres
     image: postgres:18-alpine
     restart: unless-stopped
+    networks:
+      - aigw_internal
     environment:
-      POSTGRES_USER: aigw
-      POSTGRES_PASSWORD: aigw
       POSTGRES_DB: aigw
+      POSTGRES_USER: aigw
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - pgdata:/var/lib/postgresql
+      - /mnt/data/aigw/postgresql:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aigw -d aigw"]
       interval: 5s
       timeout: 5s
       retries: 20
-    ports:
-      - "5432:5432"
 
   aigw:
+    container_name: aigw
     build:
       context: .
       dockerfile: Containerfile
@@ -24,21 +26,31 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - traefik_proxy
+      - aigw_internal
     environment:
+      AIGW_WEB_DIR: /app/web/build
       AIGW_CONFIG: /app/configs/config.yml
       AIGW_SERVER_ADDRESS: ":8080"
-      AIGW_ADMIN_TOKEN: ${AIGW_ADMIN_TOKEN:-change-me}
-      AIGW_DATABASE_URL: postgres://aigw:aigw@postgres:5432/aigw?sslmode=disable
-      AIGW_ENCRYPTION_KEY: ${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}
-      AIGW_WEB_DIR: /app/web/build
+      AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
+      AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
+      AIGW_DATABASE_URL: "postgres://aigw:${POSTGRES_PASSWORD}@postgres:5432/aigw?sslmode=disable"
       AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
-    ports:
-      - "8080:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/healthz"]
       interval: 10s
       timeout: 5s
       retries: 6
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.to-saigw.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.to-saigw.tls.certResolver=aliResolver"
+      - "traefik.http.routers.to-saigw.service=saigw"
+      - "traefik.http.services.saigw.loadBalancer.server.url=http://saigw:8080"
 
-volumes:
-  pgdata:
+networks:
+  traefik_proxy:
+    external: true
+  aigw_internal:
+    internal: true
