@@ -1,0 +1,111 @@
+# Traefik edge — file-provider variant.
+#
+# This is the teaching example for "Traefik as edge, routing declared in the
+# file provider rather than docker labels".
+#
+# Traefik is already running externally and is attached to the external
+# `traefik_proxy` docker network. Its dynamic configuration is a static file
+# that the file provider watches (see traefik/dynamic/aigw.example.yml), so the
+# routing rules do NOT live on the containers below: no `traefik.*` labels are
+# used at all here.
+#
+# Contrast with compose.traefik-labels.example.yml, which keeps the same
+# topology but declares the router/service as `traefik.http.*` labels on the
+# containers so the docker provider picks them up automatically.
+#
+# Tradeoff to note: the file provider does NOT expand environment variables in
+# its YAML, so the hostname in traefik/dynamic/aigw.example.yml has to be
+# hand-edited instead of coming from ${DOMAIN}.
+#
+# Usage:
+#   1. cp traefik/dynamic/aigw.example.yml traefik/dynamic/aigw.yml
+#      and replace aigw.example.com with your real domain.
+#   2. cp compose.traefik.example.yml compose.traefik.yml and set the values
+#      below (or export them / put them in .env).
+#   3. docker compose -f compose.traefik.yml up -d --build
+
+services:
+  postgres:
+    container_name: aigw-postgres
+    image: postgres:18-alpine
+    restart: unless-stopped
+    networks:
+      - aigw_internal
+    environment:
+      POSTGRES_DB: aigw
+      POSTGRES_USER: aigw
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - /mnt/data/aigw/postgresql:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aigw -d aigw"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  aigw:
+    container_name: aigw
+    build:
+      context: .
+      dockerfile: Containerfile.backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Backend stays on the internal network only: Traefik never talks to it
+    # directly, all public traffic enters through nginx (aigw-web). This is the
+    # security point of the file-provider variant.
+    networks:
+      - aigw_internal
+    # No published ports: reachable from aigw-web at http://aigw:8080 only.
+    environment:
+      AIGW_CONFIG: /app/configs/config.yml
+      AIGW_SERVER_ADDRESS: ":8080"
+      AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
+      AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
+      AIGW_DATABASE_URL: "postgres://aigw:${POSTGRES_PASSWORD}@postgres:5432/aigw?sslmode=disable"
+      AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  aigw-web:
+    container_name: aigw-web
+    build:
+      context: .
+      dockerfile: Containerfile.web
+    restart: unless-stopped
+    depends_on:
+      aigw:
+        condition: service_healthy
+    # Only nginx joins traefik_proxy; the backend never does.
+    networks:
+      - traefik_proxy
+      - aigw_internal
+    # No published ports: Traefik reaches this container over traefik_proxy.
+    # The bundled nginx.conf proxies /api/, /v1/ and /readyz to
+    # http://aigw:8080 (including the WebSocket upgrade for /api/admin/lsp/),
+    # so nginx is the single ingress and the backend stays internal.
+    environment:
+      AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:80/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    labels:
+      # Intentional: the router in traefik/dynamic/aigw.example.yml addresses
+      # this container by server URL (http://aigw-web:80), so the docker
+      # provider must not register a second router/service for it. Leaving it
+      # enabled would produce a confusing double-registration where one of the
+      # two silently wins.
+      - "traefik.enable=false"
+
+networks:
+  # Created and owned by the external Traefik stack.
+  traefik_proxy:
+    external: true
+  aigw_internal:
+    internal: true

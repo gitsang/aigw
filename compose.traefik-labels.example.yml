@@ -1,0 +1,131 @@
+# AIGW — Traefik edge, routes declared as docker labels
+#
+# This is the *labels* variant: the routing table is emitted as `traefik.*`
+# docker labels on the `aigw-web` container and picked up by Traefik's docker
+# provider. It is the same approach the repo's real `compose.yml` uses.
+# Alternatives:
+#   - compose.traefik.example.yml — same Traefik edge, but routes declared in a
+#     file provider (dynamic config mounted into Traefik) instead of labels.
+#   - compose.nginx.example.yml  — no Traefik at all; nginx is the edge and
+#     publishes the port directly (no TLS termination, no ACME).
+#
+# Topology (one public hostname, one entrypoint):
+#
+#   client ──HTTPS──▶ Traefik (external, exposedByDefault=false)
+#                       │  router `aigw`  Host(`${DOMAIN}`)
+#                       ▼  service `aigw-web`
+#                    aigw-web:80   (nginx: serves the SPA, proxies /api, /v1)
+#                       │  aigw_internal
+#                       ▼
+#                    aigw:8080     (Go backend only -- no frontend assets)
+#                       │  aigw_internal
+#                       ▼
+#                    postgres:5432
+#
+# Required env (put them in `.env` next to this file):
+#   DOMAIN, POSTGRES_PASSWORD
+# Optional env: AIGW_ADMIN_TOKEN, AIGW_ENCRYPTION_KEY, AIGW_CORS_ORIGINS.
+
+services:
+  postgres:
+    container_name: aigw-postgres
+    image: postgres:18-alpine
+    restart: unless-stopped
+    networks:
+      - aigw_internal
+    environment:
+      POSTGRES_DB: aigw
+      POSTGRES_USER: aigw
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - /mnt/data/aigw/postgresql:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aigw -d aigw"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  aigw:
+    container_name: aigw
+    build:
+      context: .
+      dockerfile: Containerfile.backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Intentionally only on the internal network: the backend is NOT reachable
+    # from the edge. Traefik never routes to it, so it carries no `traefik.*`
+    # labels at all and does not join `traefik_proxy`. All public traffic
+    # arrives through `aigw-web`, which proxies /api/, /v1/ and /readyz here
+    # (see web/nginx.conf). Keeping the gateway off the proxy network means a
+    # mislabelled service or a stray port can never expose it directly.
+    networks:
+      - aigw_internal
+    environment:
+      AIGW_CONFIG: /app/configs/config.yml
+      AIGW_SERVER_ADDRESS: ":8080"
+      AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
+      AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
+      AIGW_DATABASE_URL: "postgres://aigw:${POSTGRES_PASSWORD}@postgres:5432/aigw?sslmode=disable"
+      AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  aigw-web:
+    container_name: aigw-web
+    build:
+      context: .
+      dockerfile: Containerfile.web
+    restart: unless-stopped
+    depends_on:
+      aigw:
+        # `service_started`, not `service_healthy`: nginx serves the SPA fine
+        # while the backend is still warming up and returns 502/503 on the
+        # proxied paths until it is ready. Waiting for `service_healthy` would
+        # add only a startup delay, and would turn a slow-but-recoverable
+        # backend into a hard compose failure.
+        condition: service_started
+    security_opt:
+      - "no-new-privileges:true"
+    # Only this service sits on the public proxy network.
+    networks:
+      - aigw_internal
+      - traefik_proxy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:80/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    # ONE router -> ONE service -> aigw-web:80.
+    #
+    # There is deliberately no per-path router for /api or /v1 pointing at the
+    # backend: web/nginx.conf already forwards those prefixes (and /readyz,
+    # including the WebSocket upgrade for /api/admin/lsp/) to `aigw:8080`.
+    # Splitting them out here would duplicate that config and break the
+    # WebSocket upgrade unless it were re-declared label by label.
+    # Traefik stays dumb: one host, one container.
+    labels:
+      # The external Traefik runs with --providers.docker.exposedbydefault=false,
+      # so containers are ignored unless they opt in explicitly.
+      - "traefik.enable=true"
+      - "traefik.http.routers.aigw.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.aigw.entrypoints=websecure"
+      - "traefik.http.routers.aigw.tls.certResolver=aliResolver"
+      # Router -> service wiring. The service name below must match the
+      # `traefik.http.services.<name>` label exactly.
+      - "traefik.http.routers.aigw.service=aigw-web"
+      # Port form rather than `loadBalancer.server.url=http://aigw-web:80`:
+      # the docker provider resolves the container's current IP itself, so the
+      # route survives container recreation and IP churn. The URL form pins to
+      # a fixed address and goes stale.
+      - "traefik.http.services.aigw-web.loadBalancer.server.port=80"
+
+networks:
+  traefik_proxy:
+    external: true
+  aigw_internal:
+    internal: true

@@ -1,0 +1,109 @@
+# compose.nginx.example.yml - self-contained stack, nginx as the edge.
+#
+# This is the "one box, no orchestrator" variant:
+#   * nginx (the `aigw-web` service) terminates HTTP, serves the SPA, and
+#     proxies the API (see web/nginx.conf) to the backend container.
+#   * The backend (`aigw`) publishes NO ports at all. It is reachable only
+#     from the web container across the private `aigw_internal` network, so
+#     the Go gateway can never be hit directly from outside the host's Docker
+#     bridge. Only nginx is bound to the host.
+#   * There is no Traefik here - no `traefik_proxy` network, no router labels.
+#     If you want Traefik to own the edge instead, that is exactly what
+#     compose.traefik-labels.example.yml demonstrates.
+#
+# Usage:
+#   export POSTGRES_PASSWORD=...        # required
+#   docker compose -f compose.nginx.example.yml up -d --build
+#   open http://localhost:${AIGW_PORT:-8080}
+
+services:
+  postgres:
+    container_name: aigw-postgres
+    image: postgres:18-alpine
+    restart: unless-stopped
+    networks:
+      - aigw_internal
+    environment:
+      POSTGRES_DB: aigw
+      POSTGRES_USER: aigw
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - /mnt/data/aigw/postgresql:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aigw -d aigw"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  aigw:
+    container_name: aigw
+    build:
+      context: .
+      dockerfile: Containerfile.backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - aigw_internal
+    # Deliberately no `ports:` block. The backend stays private to
+    # aigw_internal; all inbound traffic must arrive through the web container.
+    environment:
+      AIGW_CONFIG: /app/configs/config.yml
+      AIGW_SERVER_ADDRESS: ":8080"
+      AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
+      AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
+      AIGW_DATABASE_URL: "postgres://aigw:${POSTGRES_PASSWORD}@postgres:5432/aigw?sslmode=disable"
+      # Comma-separated; the app splits on commas (internal/config/config.go).
+      AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  aigw-web:
+    container_name: aigw-web
+    build:
+      context: .
+      dockerfile: Containerfile.web
+    restart: unless-stopped
+    depends_on:
+      aigw:
+        condition: service_healthy
+    networks:
+      - aigw_internal
+      # A second, non-internal network is REQUIRED for the published port to
+      # work: Docker cannot install its DNAT rules for a container that is
+      # attached only to `internal: true` networks, so the port would silently
+      # never bind (NetworkSettings.Ports stays null and the host connection
+      # is refused). `edge` carries no other traffic -- it exists purely to
+      # give the container a gateway.
+      - edge
+    # This is the single, intentional host exposure for the whole stack.
+    ports:
+      - "${AIGW_PORT:-8080}:80"
+    # nginx only serves static assets and proxies; nothing in the rootfs needs
+    # to change at runtime, so the root filesystem can be immutable. nginx
+    # still needs a writable /var/cache/nginx (temp buffers) and /var/run
+    # (pid file), which the tmpfs mounts provide.
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - "no-new-privileges:true"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:80/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+networks:
+  # Private network for the whole stack. The backend and database live only
+  # here and are never reachable from the host.
+  aigw_internal:
+    internal: true
+  # Minimal non-internal network so aigw-web can publish a port. Nothing else
+  # joins it.
+  edge:

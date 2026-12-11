@@ -1,0 +1,89 @@
+# Traefik dynamic configuration — file provider.
+#
+# Copy this file to traefik/dynamic/aigw.yml (the file provider watches the
+# directory, not *.example.yml) and reload/restart Traefik, or just save the
+# file if the provider is already watching this directory.
+#
+# IMPORTANT: the file provider does NOT perform environment variable
+# substitution. `${DOMAIN}` would be sent to Traefik literally and the router
+# would never match. Replace `aigw.example.com` below with your real domain by
+# hand. That manual step is the main ergonomic difference versus the labels
+# variant (compose.traefik-labels.example.yml), where compose expands
+# ${DOMAIN} for you at container start.
+#
+# The containers carry no traefik.* labels (aigw-web even sets
+# traefik.enable=false); everything below is the whole routing contract.
+
+http:
+  routers:
+    to-aigw:
+      # Replace with your real domain, e.g. Host(`aigw.example.com`).
+      rule: "Host(`aigw.example.com`)"
+      entryPoints:
+        - websecure
+      # `web` (port 80) is redirect-only in most Traefik setups, so there is
+      # deliberately no insecure router here — only the TLS one.
+      tls:
+        certResolver: aliResolver
+      service: aigw
+      # Explicit priority. Traefik would otherwise default to rule length;
+      # setting it explicitly makes the ranking stable and obvious once the
+      # commented-out path-split routers below are enabled. Higher wins.
+      priority: 10
+
+  services:
+    aigw:
+      loadBalancer:
+        servers:
+          - url: "http://aigw-web:80"
+
+# ---------------------------------------------------------------------------
+# Alternative: bypass nginx for API traffic by splitting the path prefixes
+# straight to the backend on port 8080 (reachable because aigw-web and aigw
+# share the aigw_internal network; Traefik still enters via aigw-web's
+# network — in that case the backend would need to join traefik_proxy too,
+# which is exactly the isolation this variant gives up).
+#
+# To use it: delete the single `to-aigw` router above, give the routers below
+# explicit priorities (100 for the path splits, 10 for the catch-all), and
+# attach the `aigw` service to traefik_proxy.
+#
+# Note on priority: with explicit `priority` values, the higher number always
+# wins. Traefik's "longest rule wins" tiebreak only applies when no priority is
+# set at all, so do not rely on `Host(...) && PathPrefix(`/api`)` being more
+# specific than `Host(...)` — that is why the splits are 100 and the catch-all
+# is 10.
+#
+#  routers:
+#    to-aigw-api:
+#      rule: "Host(`aigw.example.com`) && PathPrefix(`/api`)"
+#      entryPoints: [websecure]
+#      tls:
+#        certResolver: aliResolver
+#      service: aigw-api
+#      priority: 100
+#    to-aigw-v1:
+#      rule: "Host(`aigw.example.com`) && PathPrefix(`/v1`)"
+#      entryPoints: [websecure]
+#      tls:
+#        certResolver: aliResolver
+#      service: aigw-api
+#      priority: 100
+#    to-aigw-web:
+#      rule: "Host(`aigw.example.com`)"
+#      entryPoints: [websecure]
+#      tls:
+#        certResolver: aliResolver
+#      service: aigw-web
+#      priority: 10
+#
+#  services:
+#    aigw-api:
+#      loadBalancer:
+#        servers:
+#          - url: "http://aigw:8080"
+#    aigw-web:
+#      loadBalancer:
+#        servers:
+#          - url: "http://aigw-web:80"
+# ---------------------------------------------------------------------------
