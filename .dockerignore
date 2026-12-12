@@ -6,11 +6,16 @@ tmp
 *.log
 .env
 compose.yml
-configs/config.yml
+
+# Only the *.example.* templates are shipped in the images. Real configs and
+# credentials stay on the host -- they are mounted at run time, not baked in.
+config/*
+!config/*.example.*
+
 web/node_modules
 web/.svelte-kit
 web/build
 web/.env
 web/.env.*
-!web/.env.example
+
 **/.DS_Store

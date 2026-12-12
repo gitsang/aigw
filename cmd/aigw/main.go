@@ -19,7 +19,7 @@ import (
 func main() {
 	defaultConfigPath := os.Getenv("AIGW_CONFIG")
 	if defaultConfigPath == "" {
-		defaultConfigPath = "configs/config.yml"
+		defaultConfigPath = "config/aigw.yaml"
 	}
 	configPath := flag.String("config", defaultConfigPath, "path to config file")
 	flag.Parse()

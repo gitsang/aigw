@@ -13,7 +13,7 @@ help:
 	@echo "Targets:"
 	@echo "  make web          build the SvelteKit frontend into web/build"
 	@echo "  make build        build the Go binary and frontend"
-	@echo "  make run          run the gateway (expects configs/config.yml or AIGW_* env)"
+	@echo "  make run          run the gateway (expects config/aigw.yaml or AIGW_* env)"
 	@echo "  make dev          run backend and frontend dev servers in parallel (AIGW_DEV_BACKEND overrides proxy target)"
 	@echo "  make web-check    run svelte-check on the frontend"
 	@echo "  make fmt          format Go sources"
@@ -42,11 +42,11 @@ vet:
 lint: fmt vet
 
 run:
-	$(GO) run ./cmd/aigw -config $${AIGW_CONFIG:-configs/config.yml}
+	$(GO) run ./cmd/aigw -config $${AIGW_CONFIG:-config/aigw.yaml}
 
 dev:
 	@trap 'kill 0' SIGINT; \
-	($(GO) run ./cmd/aigw -config $${AIGW_CONFIG:-configs/config.example.yml}) & \
+	($(GO) run ./cmd/aigw -config $${AIGW_CONFIG:-config/aigw.example.yaml}) & \
 	(cd $(WEB_DIR) && $(NPM) run dev -- --host 0.0.0.0); \
 	wait
 

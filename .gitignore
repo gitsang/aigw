@@ -1,25 +1,33 @@
-# build
+# Build artifacts
 /bin/
 /dist/
 /tmp/
 *.log
 *.out
 
-# frontend
+# Frontend build output
 web/node_modules/
 web/.svelte-kit/
 web/build/
-web/.env
-web/.env.*
-!web/.env.example
 
-# local config/secrets
-configs/config.yml
+# Configuration and secrets
+#
+# config/ is the home for every deployable config template. Only files matching
+# *.example.* are tracked; anything else there is a real, local config (or a
+# credential) and must never be committed. That lets you keep e.g.
+# config/aigw.conf.yaml and config/edge.example.yaml side by side, with only
+# the latter in git -- no per-file .gitignore edits as new keys are added.
+/config/*
+!/config/*.example.*
+
+# Environment files: only *.example.env is tracked.
 .env
+.env.*
+!*.example.env
 compose.yml
 *.local
 
-# editor / OS / Agents
+# Editor / OS / Agents
 .DS_Store
 .idea/
 .vscode/

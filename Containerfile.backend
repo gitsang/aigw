@@ -1,7 +1,8 @@
-# Go backend image only -- contains NO frontend.
-# The SPA is served by the separate image built from Containerfile.web (nginx).
-# The Go server's SPA fallback therefore has no /app/web/build and returns 503;
-# that is expected: nginx in front serves the static assets and proxies the API.
+# Go gateway image only -- contains NO frontend.
+# The SPA is a separate Node process built from Containerfile.web; this image
+# only serves the API. Its SPA fallback therefore has no /app/web/build and
+# returns 503; that is expected: the edge in front serves the SPA and proxies
+# the API here.
 FROM golang:1.27-alpine AS go-builder
 ARG GOPROXY=https://goproxy.cn,direct
 ENV GOPROXY=${GOPROXY}
@@ -29,9 +30,9 @@ RUN apk add --no-cache ca-certificates tzdata && addgroup -S aigw && adduser -S 
 WORKDIR /app
 COPY --from=go-builder /out/aigw /usr/local/bin/aigw
 COPY --from=cells-builder /go/bin/cells /usr/local/bin/cells
-COPY configs/config.example.yml /app/configs/config.yml
-COPY configs/config.example.yml /app/configs/config.example.yml
+COPY config/aigw.example.yaml /app/config/aigw.yaml
+COPY config/aigw.example.yaml /app/config/aigw.example.yaml
 USER aigw
 EXPOSE 8080
-ENV AIGW_CONFIG=/app/configs/config.yml
+ENV AIGW_CONFIG=/app/config/aigw.yaml
 ENTRYPOINT ["/usr/local/bin/aigw"]
