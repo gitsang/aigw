@@ -1,15 +1,22 @@
 # compose.nginx.example.yml - self-contained stack, nginx as the edge.
 #
-# This is the "one box, no orchestrator" variant:
-#   * nginx (the `aigw-web` service) terminates HTTP, serves the SPA, and
-#     proxies the API (see web/nginx.conf) to the backend container.
-#   * The backend (`aigw`) publishes NO ports at all. It is reachable only
-#     from the web container across the private `aigw_internal` network, so
-#     the Go gateway can never be hit directly from outside the host's Docker
-#     bridge. Only nginx is bound to the host.
-#   * There is no Traefik here - no `traefik_proxy` network, no router labels.
-#     If you want Traefik to own the edge instead, that is exactly what
-#     compose.traefik-labels.example.yml demonstrates.
+# Topology (one published port, no Traefik):
+#
+#   client ──HTTP──▶ edge:80   (nginx:alpine, publishes ${AIGW_PORT:-8080})
+#                       │  edge + aigw_internal
+#                       ├──/api, /v1──▶ aigw:8080      (Go gateway, no ports)
+#                       └──everything else──▶ aigw-web:3000  (node, no ports)
+#                                              │  aigw_internal
+#                                              ▼
+#                                          postgres:5432
+#
+# Pick this when you have a single box, no orchestrator and no Traefik: nginx
+# is the only thing bound to the host, and it owns the path split. There is no
+# TLS termination or ACME here - put something in front if you need HTTPS.
+#   - compose.traefik-labels.example.yml — same split done by Traefik routers
+#     declared as docker labels (this is what the repo's real compose.yml uses).
+#   - compose.traefik.example.yml        — same, but the routers live in the
+#     Traefik file provider (config/traefik-dynamic.example.yaml).
 #
 # Usage:
 #   export POSTGRES_PASSWORD=...        # required
@@ -35,6 +42,7 @@ services:
       timeout: 5s
       retries: 20
 
+  # The Go gateway. No frontend assets in this image.
   aigw:
     container_name: aigw
     build:
@@ -45,11 +53,20 @@ services:
       postgres:
         condition: service_healthy
     networks:
+      # Order matters. Docker derives the container's default route from ONE of
+      # its networks and, when it cannot decide, picks arbitrarily - so egress
+      # must come before the private one. `aigw_internal` is `internal: true`
+      # (no gateway), and if the default route ever lands on it the backend
+      # loses all outbound access, which surfaces as
+      #   proxyconnect tcp: dial tcp: lookup <proxy-host> on 127.0.0.11:53:
+      #   server misbehaving
+      # i.e. it looks like a DNS or proxy fault when the real cause is routing.
+      - aigw_egress
       - aigw_internal
-    # Deliberately no `ports:` block. The backend stays private to
-    # aigw_internal; all inbound traffic must arrive through the web container.
+    # Deliberately no `ports:` block. The backend is private to aigw_internal;
+    # all inbound traffic arrives through the nginx edge.
     environment:
-      AIGW_CONFIG: /app/configs/config.yml
+      AIGW_CONFIG: /app/config/aigw.yaml
       AIGW_SERVER_ADDRESS: ":8080"
       AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
       AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
@@ -62,6 +79,9 @@ services:
       timeout: 5s
       retries: 6
 
+  # The SvelteKit app: @sveltejs/adapter-node, so this is a plain Node server
+  # (`node build/index.js`) on :3000. No nginx, no static file serving, no
+  # proxy config inside this image.
   aigw-web:
     container_name: aigw-web
     build:
@@ -70,23 +90,57 @@ services:
     restart: unless-stopped
     depends_on:
       aigw:
-        condition: service_healthy
+        # `service_started`, not `service_healthy`: the node server serves the
+        # SPA shell fine while the backend is still warming up, and the edge
+        # returns 502/503 on the proxied paths until it is ready. Waiting for
+        # `service_healthy` would only add startup delay and turn a slow but
+        # recoverable backend into a hard compose failure.
+        condition: service_started
     networks:
       - aigw_internal
-      # A second, non-internal network is REQUIRED for the published port to
-      # work: Docker cannot install its DNAT rules for a container that is
-      # attached only to `internal: true` networks, so the port would silently
-      # never bind (NetworkSettings.Ports stays null and the host connection
-      # is refused). `edge` carries no other traffic -- it exists purely to
-      # give the container a gateway.
+    # No published ports: only the edge is reachable from the host.
+    # 127.0.0.1 and not localhost: in this image set `localhost` resolves to
+    # ::1 only while node binds IPv4, which would silently mark the container
+    # unhealthy.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  # The edge: stock nginx, nothing baked into the app images. It mounts
+  # config/nginx.example.conf, which proxies /api and /v1 to `aigw:8080` and
+  # sends everything else to `aigw-web:3000`.
+  edge:
+    container_name: aigw-edge
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      aigw-web:
+        condition: service_started
+      aigw:
+        condition: service_started
+    networks:
       - edge
+      # A second, non-internal network is REQUIRED for the published port to
+      # work: Docker cannot install its DNAT rules for a container attached
+      # only to `internal: true` networks, so the port would silently never
+      # bind (NetworkSettings.Ports stays null and the host connection is
+      # refused). `edge` carries no other traffic - it exists purely to give
+      # this container a gateway.
+      - aigw_internal
     # This is the single, intentional host exposure for the whole stack.
     ports:
       - "${AIGW_PORT:-8080}:80"
-    # nginx only serves static assets and proxies; nothing in the rootfs needs
-    # to change at runtime, so the root filesystem can be immutable. nginx
-    # still needs a writable /var/cache/nginx (temp buffers) and /var/run
-    # (pid file), which the tmpfs mounts provide.
+    volumes:
+      # The proxy config lives in the repo and is owned by the deployer, not
+      # baked into an image: /api and /v1 -> aigw:8080, everything else ->
+      # aigw-web:3000.
+      - ./config/nginx.example.conf:/etc/nginx/conf.d/default.conf:ro
+    # nginx only listens and proxies; nothing in the rootfs needs to change at
+    # runtime, so the root filesystem can be immutable. nginx still needs a
+    # writable /var/cache/nginx (temp buffers) and /var/run (pid file), which
+    # the tmpfs mounts provide.
     read_only: true
     tmpfs:
       - /var/cache/nginx
@@ -94,7 +148,7 @@ services:
     security_opt:
       - "no-new-privileges:true"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:80/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/healthz"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -104,6 +158,10 @@ networks:
   # here and are never reachable from the host.
   aigw_internal:
     internal: true
-  # Minimal non-internal network so aigw-web can publish a port. Nothing else
+  # Plain bridge, no `internal: true`: gives the backend a default route so it
+  # can reach the internet (or a local HTTP/SOCKS proxy). Only the backend
+  # joins it; the database and the edge do not.
+  aigw_egress:
+  # Minimal non-internal network so the edge can publish a port. Nothing else
   # joins it.
   edge:

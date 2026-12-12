@@ -1,24 +1,36 @@
 # Traefik edge — file-provider variant.
 #
-# This is the teaching example for "Traefik as edge, routing declared in the
-# file provider rather than docker labels".
+# Topology (one public hostname, one entrypoint, two routers declared OUTSIDE
+# the containers):
 #
-# Traefik is already running externally and is attached to the external
-# `traefik_proxy` docker network. Its dynamic configuration is a static file
-# that the file provider watches (see traefik/dynamic/aigw.example.yml), so the
-# routing rules do NOT live on the containers below: no `traefik.*` labels are
-# used at all here.
+#   client ──HTTPS──▶ Traefik (external, docker provider disabled for these
+#                       │        containers via traefik.enable=false)
+#                       ├─ router `to-aigw-api`  priority 100
+#                       │  Host(...) && (PathPrefix(`/api`) || PathPrefix(`/v1`))
+#                       │      ▼ service `aigw-api` ──▶ http://aigw:8080
+#                       └─ router `to-aigw-web`  priority 10
+#                          Host(...)
+#                              ▼ service `aigw-web` ──▶ http://aigw-web:3000
+#                                                          │ aigw_internal
+#                                                          ▼
+#                                                      postgres:5432
 #
-# Contrast with compose.traefik-labels.example.yml, which keeps the same
-# topology but declares the router/service as `traefik.http.*` labels on the
-# containers so the docker provider picks them up automatically.
+# The routing table lives in the Traefik file provider
+# (config/traefik-dynamic.example.yaml), which the external Traefik watches.
+# The containers below therefore carry NO `traefik.*` labels at all.
 #
-# Tradeoff to note: the file provider does NOT expand environment variables in
-# its YAML, so the hostname in traefik/dynamic/aigw.example.yml has to be
-# hand-edited instead of coming from ${DOMAIN}.
+# MAIN TRADEOFF vs compose.traefik-labels.example.yml: the file provider does
+# NOT expand environment variables. `${DOMAIN}` in the dynamic YAML would be
+# passed to Traefik literally and the router would never match, so the hostname
+# in config/traefik-dynamic.example.yaml must be hand-edited to your real
+# domain. In exchange the routing table is one readable file that can be
+# validated and diffed independently of the compose project.
+#   - compose.traefik-labels.example.yml — same edge, routes as docker labels
+#     (${DOMAIN} expands; this is what the repo's real compose.yml uses).
+#   - compose.nginx.example.yml          — no Traefik; a standalone nginx edge.
 #
 # Usage:
-#   1. cp traefik/dynamic/aigw.example.yml traefik/dynamic/aigw.yml
+#   1. cp config/traefik-dynamic.example.yaml <traefik dynamic dir>/aigw.yml
 #      and replace aigw.example.com with your real domain.
 #   2. cp compose.traefik.example.yml compose.traefik.yml and set the values
 #      below (or export them / put them in .env).
@@ -30,6 +42,7 @@ services:
     image: postgres:18-alpine
     restart: unless-stopped
     networks:
+      # Database stays private: never on traefik_proxy.
       - aigw_internal
     environment:
       POSTGRES_DB: aigw
@@ -43,6 +56,7 @@ services:
       timeout: 5s
       retries: 20
 
+  # The Go gateway. No frontend assets in this image.
   aigw:
     container_name: aigw
     build:
@@ -52,25 +66,48 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    # Backend stays on the internal network only: Traefik never talks to it
-    # directly, all public traffic enters through nginx (aigw-web). This is the
-    # security point of the file-provider variant.
+    # The backend joins `traefik_proxy` because the dynamic config routes /api
+    # and /v1 straight to http://aigw:8080 — Traefik must be able to resolve and
+    # reach it. That is the cost of splitting paths at the edge instead of
+    # letting one nginx own the ingress. Still no published ports, so it is not
+    # exposed to the host.
+    #
+    # `aigw_egress` is the backend's actual route to the internet (and to a
+    # local proxy it must resolve by name). aigw_internal is `internal: true`,
+    # so it provides no gateway; relying on the edge network for egress is
+    # incidental and breaks the moment the backend is taken off it. Order is
+    # load-bearing too: Docker takes the default route from one attached
+    # network and picks arbitrarily if undecided - the wrong pick produces
+    #   proxyconnect tcp: dial tcp: lookup <proxy-host> on 127.0.0.11:53:
+    #   server misbehaving
     networks:
+      - aigw_egress
+      - traefik_proxy
       - aigw_internal
-    # No published ports: reachable from aigw-web at http://aigw:8080 only.
     environment:
-      AIGW_CONFIG: /app/configs/config.yml
+      AIGW_CONFIG: /app/config/aigw.yaml
       AIGW_SERVER_ADDRESS: ":8080"
       AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
       AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
       AIGW_DATABASE_URL: "postgres://aigw:${POSTGRES_PASSWORD}@postgres:5432/aigw?sslmode=disable"
+      # Comma-separated; the app splits on commas (internal/config/config.go).
       AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/healthz"]
       interval: 10s
       timeout: 5s
       retries: 6
+    labels:
+      # Intentional: the router in config/traefik-dynamic.example.yaml addresses
+      # this container by server URL (http://aigw:8080), so the docker provider
+      # must not register a second router/service for it. Leaving it enabled
+      # would produce a confusing double-registration where one of the two
+      # silently wins.
+      - "traefik.enable=false"
 
+  # The SvelteKit app: @sveltejs/adapter-node, i.e. a plain Node server on
+  # :3000. No nginx and no proxy config inside this image — it only serves the
+  # app; the edge does the path splitting.
   aigw-web:
     container_name: aigw-web
     build:
@@ -79,28 +116,29 @@ services:
     restart: unless-stopped
     depends_on:
       aigw:
-        condition: service_healthy
-    # Only nginx joins traefik_proxy; the backend never does.
+        # `service_started`, not `service_healthy`: node serves the SPA fine
+        # while the backend is still warming up, and Traefik returns 502/503 on
+        # the proxied paths until it is ready. Waiting for `service_healthy`
+        # would add only a startup delay, and would turn a slow-but-recoverable
+        # backend into a hard compose failure.
+        condition: service_started
+    security_opt:
+      - "no-new-privileges:true"
     networks:
       - traefik_proxy
       - aigw_internal
     # No published ports: Traefik reaches this container over traefik_proxy.
-    # The bundled nginx.conf proxies /api/, /v1/ and /readyz to
-    # http://aigw:8080 (including the WebSocket upgrade for /api/admin/lsp/),
-    # so nginx is the single ingress and the backend stays internal.
-    environment:
-      AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:80/healthz"]
+      # 127.0.0.1 and not localhost: in this image set `localhost` resolves to
+      # ::1 only while node binds IPv4, which would silently mark the container
+      # unhealthy.
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/"]
       interval: 10s
       timeout: 5s
       retries: 6
     labels:
-      # Intentional: the router in traefik/dynamic/aigw.example.yml addresses
-      # this container by server URL (http://aigw-web:80), so the docker
-      # provider must not register a second router/service for it. Leaving it
-      # enabled would produce a confusing double-registration where one of the
-      # two silently wins.
+      # Same reason as the backend: the file provider routes to
+      # http://aigw-web:3000 by URL, so the docker provider must stay out.
       - "traefik.enable=false"
 
 networks:
@@ -109,3 +147,7 @@ networks:
     external: true
   aigw_internal:
     internal: true
+  # Plain bridge (no `internal: true`): the backend's route to the internet,
+  # or to a local HTTP/SOCKS proxy it must be able to resolve by name. Only the
+  # backend joins it, so the database stays fully private.
+  aigw_egress:
