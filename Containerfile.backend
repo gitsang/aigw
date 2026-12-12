@@ -1,8 +1,3 @@
-# Go gateway image only -- contains NO frontend.
-# The SPA is a separate Node process built from Containerfile.web; this image
-# only serves the API. Its SPA fallback therefore has no /app/web/build and
-# returns 503; that is expected: the edge in front serves the SPA and proxies
-# the API here.
 FROM golang:1.27-alpine AS go-builder
 ARG GOPROXY=https://goproxy.cn,direct
 ENV GOPROXY=${GOPROXY}

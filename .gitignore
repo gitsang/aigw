@@ -1,3 +1,6 @@
+# Local runtime data
+/data/
+
 # Build artifacts
 /bin/
 /dist/
@@ -11,8 +14,7 @@ web/.svelte-kit/
 web/build/
 
 # Configuration and secrets
-#
-# config/ is the home for every deployable config template. Only files matching
+## config/ is the home for every deployable config template. Only files matching
 # *.example.* are tracked; anything else there is a real, local config (or a
 # credential) and must never be committed. That lets you keep e.g.
 # config/aigw.conf.yaml and config/edge.example.yaml side by side, with only

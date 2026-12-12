@@ -1,0 +1,92 @@
+services:
+  postgres:
+    container_name: aigw-postgres
+    image: postgres:18-alpine
+    restart: unless-stopped
+    networks:
+      - aigw_internal
+    environment:
+      POSTGRES_DB: aigw
+      POSTGRES_USER: aigw
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./data/postgresql:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aigw -d aigw"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  aigw:
+    container_name: aigw
+    build:
+      context: .
+      dockerfile: Containerfile.backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - aigw_internal
+      - aigw_egress
+    environment:
+      AIGW_CONFIG: /app/config/aigw.yaml
+      AIGW_SERVER_ADDRESS: ":8080"
+      AIGW_ADMIN_TOKEN: "${AIGW_ADMIN_TOKEN:-change-me}"
+      AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
+      AIGW_DATABASE_URL: "postgres://aigw:${POSTGRES_PASSWORD}@postgres:5432/aigw?sslmode=disable"
+      AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  aigw-web:
+    container_name: aigw-web
+    build:
+      context: .
+      dockerfile: Containerfile.web
+    restart: unless-stopped
+    depends_on:
+      aigw:
+        condition: service_started
+    networks:
+      - aigw_internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  edge:
+    container_name: aigw-edge
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    depends_on:
+      - aigw
+      - aigw-web
+    networks:
+      - aigw_internal
+      - aigw_edge
+    ports:
+      - "${AIGW_PORT:-8080}:80"
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  aigw_internal:
+    internal: true
+  # The gateway's only route to upstream providers and the internet.
+  aigw_egress:
+  # Published port needs a non-internal network; Docker cannot DNAT on an
+  # internal one.
+  aigw_edge:

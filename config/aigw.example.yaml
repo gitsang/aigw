@@ -13,28 +13,24 @@ database:
   migrate: true
 
 security:
-  # Used to encrypt upstream provider API keys at rest. Change in production.
+  # Encrypts upstream API keys at rest; change in production.
   encryption_key: "change-this-to-a-long-random-secret"
 
 health:
-  # A background check runs every minute by default.
   interval: 1m
   timeout: 10s
   concurrency: 8
 
-# Per-request gateway limits. Routing rules and target fallbacks are configured
-# on the console's Routing page; retries are configured per provider.
+# Per-request limits; routing rules live on the console's Routing page.
 gateway:
   request_timeout: 120s
   max_body_bytes: 33554432
 
-# Optional price catalog used by the console's price-sync buttons. The catalog is
-# cached in memory and refreshed after ttl; an empty url disables the feature.
+# Price catalog for the console; empty url disables it.
 modelsdev:
   url: "https://models.dev/api.json"
   ttl: 6h
 
-# CEL language server for the routing rule editor's autocompletion. The binary
-# ships in the container image; set an absolute path when running outside it.
+# CEL language server; an absolute path is needed outside the image.
 lsp:
   cel_binary: "cells"

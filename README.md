@@ -123,70 +123,30 @@ client → API key auth → protocol parse (IR)
 
 ### Docker Compose (recommended)
 
-The stack is two images plus an edge of your choice:
+Two images plus an nginx edge:
 
-- `Containerfile.backend` — the Go gateway. No frontend.
-- `Containerfile.web` — the SvelteKit app as a Node server on `:3000`
-  (`@sveltejs/adapter-node`). Also no reverse proxy: it is a plain HTTP app.
+- `Containerfile.backend` — the Go gateway, no frontend.
+- `Containerfile.web` — the SvelteKit console as a Node server (`adapter-node`).
+- `edge` — `nginx:alpine` running `config/nginx.conf`, the only published port.
 
-The edge routes `/api`, `/v1` and `/readyz` to the backend and everything else
-to the Node server. Pick the compose file that matches your edge:
-
-| File | Edge | Use when |
-| --- | --- | --- |
-| `compose.traefik-labels.example.yml` | Traefik, routes as docker labels | You already run Traefik (this is what the repo's `compose.yml` uses) |
-| `compose.traefik.example.yml` | Traefik, routes in a file provider | You prefer declarative routing files over labels |
-| `compose.nginx.example.yml` | nginx only, no Traefik | Single box, no orchestrator |
+Traffic enters through `edge`, which sends `/api`, `/v1` and `/readyz` to the
+gateway and everything else to the console.
 
 ```bash
-cp compose.traefik-labels.example.yml compose.yml
-# edit the admin token, encryption key and DOMAIN
+cp compose.example.yml compose.yml
+cp config/nginx.example.conf config/nginx.conf
+cp config/aigw.example.yaml config/aigw.yaml
+# edit the admin token, encryption key and POSTGRES_PASSWORD
 docker compose -f compose.yml up -d --build
 ```
 
-Open <https://${DOMAIN}>, log in with `AIGW_ADMIN_TOKEN` (default `change-me`),
-then add a provider, its models, and an API key. Add a routing rule when you
-want load balancing, fallbacks or model-name rewriting.
+Open <http://localhost:8080> and log in with `AIGW_ADMIN_TOKEN`.
 
-With `compose.nginx.example.yml` there is no TLS: open <http://localhost:8080>
-instead, and neither the backend nor the Node server publishes a port.
-
-The backend needs **outbound** network access: every request it serves calls an
-upstream provider API, often through an HTTP/SOCKS proxy that must itself be
-reachable by name. In all three compose files the backend therefore joins a
-plain bridge network, `aigw_egress`, in addition to the private stack network.
-`aigw_internal` is declared `internal: true`, which means it has no gateway at
-all, so a container attached only to it cannot resolve or dial anything outside
-the stack. Two things can then go wrong, and both look identical from the
-console:
-
-1. `aigw_egress` is missing from the backend's `networks:` list.
-2. It is present, but listed *after* `aigw_internal`. Docker derives the
-   container's default route from one of its attached networks and picks
-   arbitrarily when it cannot decide, so the gateway can end up pointing at the
-   private network's dead end even on a container that has a working egress
-   interface. Keeping `aigw_egress` first makes that choice deterministic.
-
-Either way, model sync and health checks fail with:
-
-```
-proxyconnect tcp: dial tcp: lookup <proxy-host> on 127.0.0.11:53: server misbehaving
-```
-
-That `server misbehaving` is Docker's embedded DNS being unable to forward the
-query, not a broken proxy. Diagnose in this order before touching the proxy:
-
-```bash
-docker exec aigw ip route                 # need: default via <egress gw>
-docker inspect aigw \
-  --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} gw={{$v.Gateway}}{{"\n"}}{{end}}'
-# the network owning that default route must be the one with a real gateway;
-# aigw_internal always reports an empty one
-docker exec aigw nslookup <proxy-host>    # only meaningful once routing works
-```
-
-If your proxy listens on the host, also allow the Docker bridge subnet through
-the host firewall.
+The gateway needs outbound access to provider APIs, so it joins `aigw_egress`
+(a plain bridge) as well as the private `aigw_internal`. List `aigw_egress`
+first: Docker picks a container's default route arbitrarily among attached
+networks, and on an `internal: true` network there is no gateway at all, which
+surfaces as `dial tcp: lookup <host> on 127.0.0.11:53: server misbehaving`.
 
 #### Config templates
 
@@ -196,8 +156,7 @@ template to its real name and edit it locally:
 | Template | Copy to | Purpose |
 | --- | --- | --- |
 | `config/aigw.example.yaml` | `config/aigw.yaml` | gateway config |
-| `config/nginx.example.conf` | `config/nginx.conf` | edge reverse-proxy config (nginx variant only) |
-| `config/traefik-dynamic.example.yaml` | `config/traefik-dynamic.yaml` | edge routes (Traefik file-provider variant only) |
+| `config/nginx.example.conf` | `config/nginx.conf` | edge reverse proxy |
 
 The same rule applies to environment files: `*.example.env` is tracked, any
 other `.env` is not.
@@ -211,7 +170,7 @@ cp config/aigw.example.yaml config/aigw.yaml
 # edit database.url and secrets
 
 make web-install
-make web            # build the Node/SPA bundle into web/build
+make web            # build the console into web/build
 make run            # starts the Go backend on :8080
 # or: make dev       # backend + Vite dev server on :5173
 ```
