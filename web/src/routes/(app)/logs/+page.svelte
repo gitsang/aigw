@@ -1,4 +1,5 @@
 <script>
+  import { browser } from '$app/environment';
   import { onMount } from 'svelte';
   import { AreaChart } from 'layerchart';
   import { scaleTime } from 'd3-scale';
@@ -42,6 +43,22 @@
     { value: '30d', labelKey: 'logs.range.30d' }
   ];
 
+  const COLUMNS = [
+    { key: 'time', labelKey: 'logs.table.column.time', width: 140, min: 90 },
+    { key: 'routing', labelKey: 'logs.table.column.routing', width: 130, min: 80 },
+    { key: 'model', labelKey: 'logs.table.column.model', width: 230, min: 130 },
+    { key: 'protocol', labelKey: 'logs.table.column.protocol', width: 140, min: 90 },
+    { key: 'caller', labelKey: 'logs.table.column.caller', width: 150, min: 90 },
+    { key: 'latency', labelKey: 'logs.table.column.latency', width: 90, min: 70, align: 'right' },
+    { key: 'tokens', labelKey: 'logs.table.column.tokens', width: 130, min: 90, align: 'right' },
+    { key: 'cost', labelKey: 'logs.table.column.cost', width: 100, min: 70, align: 'right' },
+    { key: 'status', labelKey: 'logs.table.column.status', width: 100, min: 70 },
+    { key: 'attempts', labelKey: 'logs.table.column.attempts', width: 90, min: 70 }
+  ];
+  const DEFAULT_WIDTHS = Object.fromEntries(COLUMNS.map((col) => [col.key, col.width]));
+  const WIDTHS_STORAGE_KEY = 'aigw_logs_table_columns';
+  const MAX_COLUMN_WIDTH = 720;
+
   const API_TYPE_ITEMS = $derived([
     { value: '', label: t('logs.table.allApis') },
     ...API_PROTOCOLS.map((protocol) => ({ value: protocol.value, label: protocol.label }))
@@ -62,6 +79,78 @@
   let error = $state('');
   let filters = $state({ search: '', api_type: '', model: '', status: '' });
   let lastUpdated = $state(null);
+  let colWidths = $state({ ...DEFAULT_WIDTHS });
+  let drag = null;
+
+  const tableMinWidth = $derived(
+    COLUMNS.reduce((sum, col) => sum + (colWidths[col.key] ?? col.width), 0)
+  );
+
+  function loadColumnWidths() {
+    const next = { ...DEFAULT_WIDTHS };
+    if (!browser) return next;
+    try {
+      const raw = localStorage.getItem(WIDTHS_STORAGE_KEY);
+      if (!raw) return next;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return next;
+      for (const col of COLUMNS) {
+        const value = Number(parsed[col.key]);
+        if (Number.isFinite(value) && value >= col.min && value <= MAX_COLUMN_WIDTH) {
+          next[col.key] = Math.round(value);
+        }
+      }
+    } catch {
+      // malformed or unavailable storage falls back to defaults
+    }
+    return next;
+  }
+
+  function saveColumnWidths() {
+    if (!browser) return;
+    try {
+      const data = {};
+      for (const col of COLUMNS) data[col.key] = colWidths[col.key] ?? col.width;
+      localStorage.setItem(WIDTHS_STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      // ignore storage failures (private mode / quota)
+    }
+  }
+
+  function onResizeMove(event) {
+    if (!drag) return;
+    const col = COLUMNS.find((item) => item.key === drag.key);
+    if (!col) return;
+    const next = Math.min(
+      MAX_COLUMN_WIDTH,
+      Math.max(col.min, drag.startWidth + (event.clientX - drag.startX))
+    );
+    const rounded = Math.round(next);
+    if (colWidths[col.key] !== rounded) colWidths = { ...colWidths, [col.key]: rounded };
+  }
+
+  function endResize() {
+    if (!drag) return;
+    drag = null;
+    if (browser) document.body.classList.remove('select-none');
+    window.removeEventListener('pointermove', onResizeMove);
+    window.removeEventListener('pointerup', endResize);
+    window.removeEventListener('pointercancel', endResize);
+    saveColumnWidths();
+  }
+
+  function startResize(event, key) {
+    if (event.button !== undefined && event.button !== 0) return;
+    const col = COLUMNS.find((item) => item.key === key);
+    if (!col) return;
+    event.preventDefault();
+    event.stopPropagation();
+    drag = { key, startX: event.clientX, startWidth: colWidths[key] ?? col.width };
+    document.body.classList.add('select-none');
+    window.addEventListener('pointermove', onResizeMove);
+    window.addEventListener('pointerup', endResize);
+    window.addEventListener('pointercancel', endResize);
+  }
 
   const successRate = $derived(
     stats?.total_requests
@@ -135,9 +224,13 @@
   }
 
   onMount(() => {
+    colWidths = loadColumnWidths();
     loadLogs();
     const timer = setInterval(refresh, 15000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      endResize();
+    };
   });
 
   $effect(() => {
@@ -147,6 +240,11 @@
   });
 
   const isOk = (code) => code >= 200 && code < 400;
+
+  function modelTarget(log) {
+    const target = log.upstream_model || log.model || '—';
+    return log.provider_name ? `-> ${log.provider_name}/${target}` : `-> ${target}`;
+  }
 </script>
 
 <svelte:head>
@@ -355,33 +453,43 @@
   </Card.Header>
 
   <Card.Content class="px-0">
-    <Table.Root>
+    <Table.Root class="table-fixed" style={`min-width: ${tableMinWidth}px`}>
       <Table.Header>
         <Table.Row>
-          <Table.Head>{t('logs.table.column.time')}</Table.Head>
-          <Table.Head>{t('logs.table.column.model')}</Table.Head>
-          <Table.Head>{t('logs.table.column.protocol')}</Table.Head>
-          <Table.Head>{t('logs.table.column.caller')}</Table.Head>
-          <Table.Head>{t('logs.table.column.providerAndModel')}</Table.Head>
-          <Table.Head class="text-right">{t('logs.table.column.latency')}</Table.Head>
-          <Table.Head class="text-right">{t('logs.table.column.tokens')}</Table.Head>
-          <Table.Head class="text-right">{t('logs.table.column.cost')}</Table.Head>
-          <Table.Head>{t('logs.table.column.status')}</Table.Head>
-          <Table.Head>{t('logs.table.column.attempts')}</Table.Head>
+          {#each COLUMNS as col (col.key)}
+            <Table.Head
+              class={`group/head relative overflow-hidden ${col.align === 'right' ? 'text-right' : ''}`}
+              style={`width: ${colWidths[col.key] ?? col.width}px`}
+            >
+              <span class="block truncate">{t(col.labelKey)}</span>
+              <button
+                type="button"
+                class="absolute inset-y-0 right-0 z-10 flex w-2 cursor-col-resize touch-none items-center justify-end bg-transparent"
+                aria-label={t('logs.table.resizeColumn')}
+                title={t('logs.table.resizeColumn')}
+                onpointerdown={(event) => startResize(event, col.key)}
+                onclick={(event) => event.stopPropagation()}
+              >
+                <span
+                  class="h-5 w-px rounded bg-border transition-colors group-hover/head:bg-muted-foreground/60"
+                ></span>
+              </button>
+            </Table.Head>
+          {/each}
         </Table.Row>
       </Table.Header>
       <Table.Body>
         {#if loading && !logs.length}
           {#each Array(6) as _, i (i)}
             <Table.Row>
-              {#each Array(10) as __, j (j)}
+              {#each COLUMNS as col (col.key)}
                 <Table.Cell><Skeleton class="h-4 w-full" /></Table.Cell>
               {/each}
             </Table.Row>
           {/each}
         {:else if !logs.length}
           <Table.Row class="hover:bg-transparent">
-            <Table.Cell colspan={10}>
+            <Table.Cell colspan={COLUMNS.length}>
               <Empty.Root class="border-0 py-10">
                 <Empty.Header>
                   <Empty.Media variant="icon"><InboxIcon /></Empty.Media>
@@ -396,59 +504,56 @@
         {:else}
           {#each logs as log (log.id)}
             <Table.Row>
-              <Table.Cell class="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+              <Table.Cell class="overflow-hidden whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                 {fmtTime(log.time)}
               </Table.Cell>
-              <Table.Cell class="max-w-[190px]">
-                <div class="truncate font-mono text-[11px] font-medium">{log.model}</div>
-                {#if log.upstream_model && log.upstream_model !== log.model}
-                  <div class="truncate font-mono text-[10px] text-muted-foreground">
-                    → {log.upstream_model}
-                  </div>
-                {/if}
-              </Table.Cell>
-              <Table.Cell>
-                <StatusBadge tone="info">{apiSchemaLabel(log.api_type) || '—'}</StatusBadge>
-              </Table.Cell>
-              <Table.Cell class="max-w-[130px]">
-                <div class="truncate text-[11px]">{log.api_key_name || '—'}</div>
-              </Table.Cell>
-              <Table.Cell class="max-w-[150px]">
-                <div class="truncate text-[11px]">{log.provider_name || '—'}</div>
-                <div class="truncate text-[10px] text-muted-foreground">
+              <Table.Cell class="overflow-hidden">
+                <div class="truncate text-[11px]">
                   {log.routing_name || '—'}
                   {#if log.fallback_used}<span class="text-amber-600 dark:text-amber-400">· {t('logs.table.fallback')}</span>{/if}
                 </div>
               </Table.Cell>
-              <Table.Cell class="text-right font-mono text-[11px] tabular-nums">
-                {fmtLatency(log.latency_ms)}
-              </Table.Cell>
-              <Table.Cell class="text-right font-mono text-[11px] tabular-nums">
-                <div>{fmtNumber(log.total_tokens)}</div>
-                <div class="text-[10px] text-muted-foreground">
-                  {fmtNumber(log.prompt_tokens)} / {fmtNumber(log.completion_tokens)}
+              <Table.Cell class="overflow-hidden">
+                <div class="truncate font-mono text-[11px] font-medium">{log.model}</div>
+                <div class="truncate font-mono text-[10px] text-muted-foreground">
+                  {modelTarget(log)}
                 </div>
               </Table.Cell>
-              <Table.Cell class="text-right font-mono text-[11px] tabular-nums">
-                {fmtCost(log.cost)}
-              </Table.Cell>
-              <Table.Cell>
-                <StatusBadge tone={isOk(log.status_code) ? 'success' : 'danger'} dot>
-                  {log.status_code}
-                </StatusBadge>
-              </Table.Cell>
-              <Table.Cell>
-                <div class="flex items-center gap-1">
-                  <span class="font-mono text-[11px] tabular-nums">{log.attempt_count}</span>
+              <Table.Cell class="overflow-hidden">
+                <div class="flex min-w-0 items-center gap-1">
+                  <StatusBadge tone="info">{apiSchemaLabel(log.api_type) || '—'}</StatusBadge>
                   {#if log.stream}
                     <StatusBadge tone="violet">{t('logs.table.stream')}</StatusBadge>
                   {/if}
                 </div>
               </Table.Cell>
+              <Table.Cell class="overflow-hidden">
+                <div class="truncate text-[11px]">{log.api_key_name || '—'}</div>
+              </Table.Cell>
+              <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
+                {fmtLatency(log.latency_ms)}
+              </Table.Cell>
+              <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
+                <div>{fmtNumber(log.total_tokens)}</div>
+                <div class="truncate text-[10px] text-muted-foreground">
+                  {fmtNumber(log.prompt_tokens)} / {fmtNumber(log.completion_tokens)}
+                </div>
+              </Table.Cell>
+              <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
+                {fmtCost(log.cost)}
+              </Table.Cell>
+              <Table.Cell class="overflow-hidden">
+                <StatusBadge tone={isOk(log.status_code) ? 'success' : 'danger'} dot>
+                  {log.status_code}
+                </StatusBadge>
+              </Table.Cell>
+              <Table.Cell class="overflow-hidden">
+                <span class="font-mono text-[11px] tabular-nums">{log.attempt_count}</span>
+              </Table.Cell>
             </Table.Row>
             {#if log.error}
               <Table.Row class="hover:bg-transparent">
-                <Table.Cell colspan={10} class="bg-destructive/5 py-1.5">
+                <Table.Cell colspan={COLUMNS.length} class="bg-destructive/5 py-1.5">
                   <div class="flex items-start gap-1.5 text-[11px] text-destructive">
                     <TriangleAlertIcon class="mt-0.5 size-3 shrink-0" />
                     <span class="break-all">{log.error}</span>
