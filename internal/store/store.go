@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gitsang/aigw/internal/crypto"
+	"github.com/gitsang/aigw/internal/logfilter"
 	"github.com/gitsang/aigw/internal/rules"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -849,6 +850,18 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 		args = append(args, value)
 		where = append(where, fmt.Sprintf(clause, len(args)))
 	}
+	// Search is a CEL expression over request_logs fields (see
+	// internal/logfilter). It is translated to a parameterized SQL WHERE
+	// clause whose placeholders start at $1, so it must be applied before
+	// the other filters append their arguments.
+	if f.Search != "" {
+		sel, err := logfilter.Compile(f.Search)
+		if err != nil {
+			return nil, 0, fmt.Errorf("%w: %s", ErrInvalid, err)
+		}
+		where = append(where, sel.Clause)
+		args = append(args, sel.Args...)
+	}
 	if f.APIType != "" {
 		add("api_type=$%d", f.APIType)
 	}
@@ -863,12 +876,6 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 	}
 	if f.Status > 0 {
 		add("status_code=$%d", f.Status)
-	}
-	if f.Search != "" {
-		args = append(args, "%"+f.Search+"%")
-		where = append(where, fmt.Sprintf(
-			"(model ILIKE $%d OR api_key_name ILIKE $%d OR request_id ILIKE $%d)",
-			len(args), len(args), len(args)))
 	}
 	if f.From != nil {
 		add("created_at >= $%d", *f.From)

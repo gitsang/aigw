@@ -238,9 +238,12 @@ type LogFilter struct {
 	KeyName  string
 	Provider string
 	Status   int
-	Search   string
-	From     *time.Time
-	To       *time.Time
+	// Search is a CEL expression over request_logs fields (model, status,
+	// latency_ms, ...) translated to a SQL WHERE clause by
+	// internal/logfilter. Empty means no search filter.
+	Search string
+	From   *time.Time
+	To     *time.Time
 }
 
 // StatsWindow is the created_at window that stats are aggregated over. A nil

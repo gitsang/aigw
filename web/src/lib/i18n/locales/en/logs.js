@@ -57,7 +57,8 @@ export default {
     totalCount: '{count} entries',
     totalCount_one: '{count} entry',
     pageInfo: 'Page {page} of {pages} · {limit} per page',
-    searchPlaceholder: 'Search model / key / request id',
+    searchPlaceholder: 'model == "gpt-4o" && status >= 400',
+    searchHint: 'CEL filter over request logs: model, provider, status, latency_ms, cost, time, ...',
     allApis: 'All APIs',
     column: {
       time: 'Time',

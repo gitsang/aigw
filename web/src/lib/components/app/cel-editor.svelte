@@ -14,7 +14,9 @@
   } from '@marimo-team/codemirror-languageserver';
   import { API_BASE, getToken } from '$lib/api';
 
-  let { value = $bindable(''), id = 'cel-editor', placeholder = '' } = $props();
+  // env selects the CEL environment served at /api/admin/lsp/cel?env=...;
+  // '' keeps the routing environment (provider, model, api_schema).
+  let { value = $bindable(''), id = 'cel-editor', placeholder = '', env = '' } = $props();
 
   let container;
   let view;
@@ -59,6 +61,7 @@
     const url = new URL('/api/admin/lsp/cel', base);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('token', getToken());
+    if (env) url.searchParams.set('env', env);
     return url.toString();
   }
 
@@ -76,6 +79,18 @@
     { label: '? :', detail: 'ternary', apply: '? ' }
   ];
 
+  function variablePattern() {
+    const names =
+      env === 'logs'
+        ? [
+            'model', 'upstream_model', 'provider', 'routing', 'api_key', 'api_type',
+            'request_id', 'client_ip', 'error', 'status', 'stream', 'fallback', 'latency_ms',
+            'prompt_tokens', 'completion_tokens', 'total_tokens', 'attempt_count', 'cost', 'time'
+          ]
+        : ['model', 'provider', 'api_schema'];
+    return new RegExp(`\\b(${names.join('|')})$`);
+  }
+
   function operatorCompletion(context) {
     const upto = context.state.doc.sliceString(0, context.pos);
     if (!context.explicit && !/\s$/.test(upto)) return null;
@@ -87,13 +102,13 @@
     if (partial) {
       const from = context.pos - partial[0].length;
       const head = trimmed.slice(0, -partial[0].length).trimEnd();
-      if (/\b(model|provider|api_schema)$/.test(head) || /["')\]]$/.test(head)) {
+      if (variablePattern().test(head) || /["')\]]$/.test(head)) {
         return { from, options: operators, validFor: /^[=!<>&|?]*$/ };
       }
       return null;
     }
     if (/[(&+\-*/,:.]$/.test(trimmed)) return null;
-    if (/\b(model|provider|api_schema)$/.test(trimmed) || /["')\]]$/.test(trimmed)) {
+    if (variablePattern().test(trimmed) || /["')\]]$/.test(trimmed)) {
       return { from: context.pos, options: operators, validFor: /^[=!<>&|?]*$/ };
     }
     return null;
@@ -107,7 +122,10 @@
       rootUri: 'file:///',
       workspaceFolders: [{ name: 'workspace', uri: 'file:///' }],
       documentUri,
-      languageId: 'cel'
+      languageId: 'cel',
+      // Give the language server the same environment the web socket asked
+      // for, so hover/completion match the editor's CEL variables.
+      initializationOptions: env ? { config: `cel-${env}.yaml` } : undefined
     });
     const extensions = languageServerWithClient({
       client,

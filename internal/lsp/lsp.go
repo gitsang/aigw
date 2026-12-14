@@ -80,9 +80,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.RemoveAll(workspace)
-	if err := os.WriteFile(filepath.Join(workspace, "cel.yaml"), []byte(celEnvironment), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(workspace, "cel.yaml"), []byte(environmentFor(r.URL.Query().Get("env"))), 0o600); err != nil {
 		h.log.Error("lsp environment", "error", err)
 		return
+	}
+	// Also expose the active environment under a per-env name so the editor's
+	// language client can pass {"config": "cel-<env>.yaml"} in
+	// initializationOptions and get the same variables for hover/completion.
+	if envName := r.URL.Query().Get("env"); envName != "" {
+		if content, ok := environments[envName]; ok {
+			if err := os.WriteFile(filepath.Join(workspace, "cel-"+envName+".yaml"), []byte(content), 0o600); err != nil {
+				h.log.Error("lsp environment", "error", err)
+				return
+			}
+		}
 	}
 
 	cmd := exec.CommandContext(ctx, h.binary, "serve",
@@ -197,3 +208,82 @@ variables:
     type: string
     description: Inbound protocol id (chat.completions, responses, messages, interactions).
 `
+
+// logsEnvironment declares the request_logs fields understood by
+// internal/logfilter for the Request logs search editor (?env=logs).
+const logsEnvironment = `name: aigw-logs
+variables:
+  - name: model
+    type: string
+    description: Requested model id.
+  - name: upstream_model
+    type: string
+    description: Model id sent upstream (empty when unchanged).
+  - name: provider
+    type: string
+    description: Provider name.
+  - name: routing
+    type: string
+    description: Routing name.
+  - name: api_key
+    type: string
+    description: API key name.
+  - name: api_type
+    type: string
+    description: Inbound protocol id (chat.completions, responses, messages, interactions).
+  - name: request_id
+    type: string
+    description: Gateway request id.
+  - name: client_ip
+    type: string
+    description: Caller IP address.
+  - name: error
+    type: string
+    description: Error message (empty on success).
+  - name: status
+    type: int
+    description: HTTP status code returned to the caller.
+  - name: stream
+    type: bool
+    description: Whether the request streamed the response.
+  - name: fallback
+    type: bool
+    description: Whether a fallback target was used.
+  - name: latency_ms
+    type: int
+    description: End-to-end latency in milliseconds.
+  - name: prompt_tokens
+    type: int
+    description: Input tokens.
+  - name: completion_tokens
+    type: int
+    description: Output tokens.
+  - name: total_tokens
+    type: int
+    description: Total tokens.
+  - name: attempt_count
+    type: int
+    description: Number of upstream attempts.
+  - name: cost
+    type: double
+    description: Estimated request cost.
+  - name: time
+    type: timestamp
+    description: Log time; compare with timestamp("2026-01-02T15:04:05Z").
+`
+
+// environments maps the ?env= query parameter to the cel.yaml written into the
+// language server workspace. Unknown or missing values fall back to routing so
+// existing editors keep working unchanged.
+var environments = map[string]string{
+	"":        celEnvironment,
+	"routing": celEnvironment,
+	"logs":    logsEnvironment,
+}
+
+func environmentFor(name string) string {
+	if env, ok := environments[name]; ok {
+		return env
+	}
+	return celEnvironment
+}
