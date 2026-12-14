@@ -36,6 +36,9 @@ services:
       AIGW_ENCRYPTION_KEY: "${AIGW_ENCRYPTION_KEY:-change-this-to-a-long-random-secret}"
       AIGW_DATABASE_URL: "postgres://aigw:${POSTGRES_PASSWORD}@postgres:5432/aigw?sslmode=disable"
       AIGW_CORS_ORIGINS: ${AIGW_CORS_ORIGINS:-http://localhost:8080}
+      AIGW_HEALTH_TIMEOUT: ${AIGW_HEALTH_TIMEOUT:-120s}
+      AIGW_HEALTH_INTERVAL: ${AIGW_HEALTH_INTERVAL:-2m}
+      AIGW_REQUEST_TIMEOUT: ${AIGW_REQUEST_TIMEOUT:-600s}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:8080/healthz"]
       interval: 10s
@@ -85,8 +88,5 @@ services:
 networks:
   aigw_internal:
     internal: true
-  # The gateway's only route to upstream providers and the internet.
   aigw_egress:
-  # Published port needs a non-internal network; Docker cannot DNAT on an
-  # internal one.
   aigw_edge:

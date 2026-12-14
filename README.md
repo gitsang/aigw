@@ -47,7 +47,7 @@ SvelteKit management console.
     `yllm/deepseek/deepseek-flash`.
 - **Auto model matching** (opt-in, Settings page)
   - When no routing rule matches, the gateway can fall back to the first
-    provider model whose public id *contains* the requested name. A request
+    provider model whose public id _contains_ the requested name. A request
     for `deepseek/deepseek-flash` therefore resolves to
     `yllm/deepseek/deepseek-flash` when only `yllm` is configured.
   - The matched model keeps its provider-level protocol, path, retry and proxy
@@ -153,9 +153,9 @@ surfaces as `dial tcp: lookup <host> on 127.0.0.11:53: server misbehaving`.
 Everything in `config/` is ignored by git **except** `*.example.*`. Copy a
 template to its real name and edit it locally:
 
-| Template | Copy to | Purpose |
-| --- | --- | --- |
-| `config/aigw.example.yaml` | `config/aigw.yaml` | gateway config |
+| Template                    | Copy to             | Purpose            |
+| --------------------------- | ------------------- | ------------------ |
+| `config/aigw.example.yaml`  | `config/aigw.yaml`  | gateway config     |
 | `config/nginx.example.conf` | `config/nginx.conf` | edge reverse proxy |
 
 The same rule applies to environment files: `*.example.env` is tracked, any
@@ -199,19 +199,19 @@ The Vite dev server proxies `/api/admin` and `/v1` to `http://localhost:8080`; s
 See [`config/aigw.example.yaml`](config/aigw.example.yaml). Every important
 value can also be set with environment variables such as:
 
-| Env var | Purpose |
-| --- | --- |
-| `AIGW_CONFIG` | config file path |
-| `AIGW_SERVER_ADDRESS` | listen address |
-| `AIGW_ADMIN_TOKEN` | admin console/API token |
-| `AIGW_DATABASE_URL` | PostgreSQL URL |
-| `AIGW_ENCRYPTION_KEY` | AES key material for provider secrets |
-| `AIGW_HEALTH_INTERVAL` | health check interval, e.g. `1m` |
-| `AIGW_REQUEST_TIMEOUT` | per-request timeout |
-| `AIGW_MODELSDEV_URL` | models.dev catalog URL (empty disables price sync) |
-| `AIGW_LSP_CEL_BINARY` | path to the `cells` CEL language server binary |
-| `AIGW_MODELSDEV_TTL` | how long the catalog stays cached, e.g. `6h` |
-| `AIGW_CORS_ORIGINS` | comma-separated CORS origins |
+| Env var                | Purpose                                            |
+| ---------------------- | -------------------------------------------------- |
+| `AIGW_CONFIG`          | config file path                                   |
+| `AIGW_SERVER_ADDRESS`  | listen address                                     |
+| `AIGW_ADMIN_TOKEN`     | admin console/API token                            |
+| `AIGW_DATABASE_URL`    | PostgreSQL URL                                     |
+| `AIGW_ENCRYPTION_KEY`  | AES key material for provider secrets              |
+| `AIGW_HEALTH_INTERVAL` | health check interval, e.g. `1m`                   |
+| `AIGW_REQUEST_TIMEOUT` | per-request timeout                                |
+| `AIGW_MODELSDEV_URL`   | models.dev catalog URL (empty disables price sync) |
+| `AIGW_LSP_CEL_BINARY`  | path to the `cells` CEL language server binary     |
+| `AIGW_MODELSDEV_TTL`   | how long the catalog stays cached, e.g. `6h`       |
+| `AIGW_CORS_ORIGINS`    | comma-separated CORS origins                       |
 
 ## Usage
 
@@ -306,11 +306,11 @@ Resolution rules for an inbound request:
 Example: two targets whose upstreams support `chat.completions + responses`
 (provider1) and `responses + messages` (provider2).
 
-| Inbound | provider1 target | provider2 target |
-| --- | --- | --- |
-| Chat Completions | Chat Completions (exact match) | Responses (translated) |
-| Responses | Responses (exact match) | Responses (exact match) |
-| Messages | `responses` (translated) | Messages (exact match) |
+| Inbound          | provider1 target               | provider2 target        |
+| ---------------- | ------------------------------ | ----------------------- |
+| Chat Completions | Chat Completions (exact match) | Responses (translated)  |
+| Responses        | Responses (exact match)        | Responses (exact match) |
+| Messages         | `responses` (translated)       | Messages (exact match)  |
 
 Streaming is a request-body flag (`"stream": true`), not a separate protocol: it
 is never part of `api_schema`.
@@ -382,7 +382,7 @@ so it gets its own translation target:
 
 - **Inbound**: `POST /v1beta/interactions` and `POST /v1/interactions`, with
   `x-goog-api-key` accepted as the API-key header (alongside `Authorization:
-  Bearer` and `x-api-key`).
+Bearer` and `x-api-key`).
 - **Upstream**: set a provider's `auth_type` to `x-goog-api-key` and enable the
   `interactions` protocol in its `api_schema`; the default endpoint is
   `/v1beta/interactions`.
@@ -409,7 +409,7 @@ Differences the translation layer accounts for:
   plus `interaction.created` / `interaction.completed`), converted to and from the
   other protocols' SSE shapes.
 - The Interactions API has **no `temperature` or `top_p`** — sampling is steered by
-  `thinking_level`. Those fields are dropped when translating *to* interactions and
+  `thinking_level`. Those fields are dropped when translating _to_ interactions and
   never cause an error; they still flow between the other three protocols.
 - The gateway sends `store: false` by default so interactions are not retained
   server-side; callers that pass `previous_interaction_id` still get server-side
@@ -444,35 +444,35 @@ picks it up automatically.
 
 All admin endpoints require `Authorization: Bearer <admin_token>`:
 
-| Method | Path | Description |
-| --- | --- | --- |
-| GET | `/api/admin/session` | token check |
-| GET | `/api/admin/models` | list provider models |
-| GET | `/api/admin/settings` | read gateway settings |
-| PUT | `/api/admin/settings` | update gateway settings (auto model match) |
-| GET | `/api/admin/providers` | list providers |
-| POST | `/api/admin/providers` | create provider |
-| PUT | `/api/admin/providers/{id}` | update provider |
-| DELETE | `/api/admin/providers/{id}` | delete provider |
-| GET | `/api/admin/providers/{id}/models` | list provider models |
-| POST | `/api/admin/providers/{id}/models` | add a model manually |
-| POST | `/api/admin/providers/{id}/models/discover` | sync models from `/models` |
-| GET | `/api/admin/providers/{id}/models/modelsdev?model_id=...` | look up a model's prices on models.dev |
-| POST | `/api/admin/providers/{id}/models/sync-prices` | preview (`dry_run`) or apply models.dev prices |
-| PUT | `/api/admin/providers/{id}/models/{modelID}` | update model pricing and `api_schema` |
-| DELETE | `/api/admin/providers/{id}/models/{modelID}` | delete model |
-| GET | `/api/admin/routings` | list routing rules |
-| POST | `/api/admin/routings` | create routing rule |
-| PUT | `/api/admin/routings/{id}` | update routing rule |
-| DELETE | `/api/admin/routings/{id}` | delete routing rule |
-| GET | `/api/admin/keys` | list API keys |
-| POST | `/api/admin/keys` | create key (returns plaintext once) |
-| PUT | `/api/admin/keys/{id}` | update key |
-| DELETE | `/api/admin/keys/{id}` | delete key |
-| GET | `/api/admin/logs` | paginated/filterable request logs |
-| GET | `/api/admin/stats?range=24h` | aggregated statistics |
-| GET | `/healthz` | liveness |
-| GET | `/readyz` | readiness (checks PostgreSQL) |
+| Method | Path                                                      | Description                                    |
+| ------ | --------------------------------------------------------- | ---------------------------------------------- |
+| GET    | `/api/admin/session`                                      | token check                                    |
+| GET    | `/api/admin/models`                                       | list provider models                           |
+| GET    | `/api/admin/settings`                                     | read gateway settings                          |
+| PUT    | `/api/admin/settings`                                     | update gateway settings (auto model match)     |
+| GET    | `/api/admin/providers`                                    | list providers                                 |
+| POST   | `/api/admin/providers`                                    | create provider                                |
+| PUT    | `/api/admin/providers/{id}`                               | update provider                                |
+| DELETE | `/api/admin/providers/{id}`                               | delete provider                                |
+| GET    | `/api/admin/providers/{id}/models`                        | list provider models                           |
+| POST   | `/api/admin/providers/{id}/models`                        | add a model manually                           |
+| POST   | `/api/admin/providers/{id}/models/discover`               | sync models from `/models`                     |
+| GET    | `/api/admin/providers/{id}/models/modelsdev?model_id=...` | look up a model's prices on models.dev         |
+| POST   | `/api/admin/providers/{id}/models/sync-prices`            | preview (`dry_run`) or apply models.dev prices |
+| PUT    | `/api/admin/providers/{id}/models/{modelID}`              | update model pricing and `api_schema`          |
+| DELETE | `/api/admin/providers/{id}/models/{modelID}`              | delete model                                   |
+| GET    | `/api/admin/routings`                                     | list routing rules                             |
+| POST   | `/api/admin/routings`                                     | create routing rule                            |
+| PUT    | `/api/admin/routings/{id}`                                | update routing rule                            |
+| DELETE | `/api/admin/routings/{id}`                                | delete routing rule                            |
+| GET    | `/api/admin/keys`                                         | list API keys                                  |
+| POST   | `/api/admin/keys`                                         | create key (returns plaintext once)            |
+| PUT    | `/api/admin/keys/{id}`                                    | update key                                     |
+| DELETE | `/api/admin/keys/{id}`                                    | delete key                                     |
+| GET    | `/api/admin/logs`                                         | paginated/filterable request logs              |
+| GET    | `/api/admin/stats?range=24h`                              | aggregated statistics                          |
+| GET    | `/healthz`                                                | liveness                                       |
+| GET    | `/readyz`                                                 | readiness (checks PostgreSQL)                  |
 
 ## Upgrading from "virtual models"
 
@@ -482,15 +482,15 @@ field `virtual_model_name`). It is now a **routing rule** end to end, matched by
 CEL expressions instead of an exact public model name. The migration is
 automatic on startup (`database.migrate: true`) and keeps existing data:
 
-| Legacy | New | How |
-| --- | --- | --- |
-| `virtual_models` / `virtual_model_targets` tables | `routings` / `routing_targets` | renamed in place |
-| `virtual_model` public name column | `rules` CEL expression | backfilled as `model == "<name>"`, then dropped |
-| routing-level retry/fallback policy columns | — | dropped; retries live on the provider |
-| console URL `/virtual-models` | `/routing` | a 301 redirect |
-| `virtual_model_name` log column | `routing_name` | renamed in place, history preserved |
-| `auto_route_match` settings key | `auto_model_match` | read on load (migrated transparently), written back under the new key |
-| config block `routing:` | `gateway:` | still parsed when no `gateway` block is present |
+| Legacy                                            | New                            | How                                                                   |
+| ------------------------------------------------- | ------------------------------ | --------------------------------------------------------------------- |
+| `virtual_models` / `virtual_model_targets` tables | `routings` / `routing_targets` | renamed in place                                                      |
+| `virtual_model` public name column                | `rules` CEL expression         | backfilled as `model == "<name>"`, then dropped                       |
+| routing-level retry/fallback policy columns       | —                              | dropped; retries live on the provider                                 |
+| console URL `/virtual-models`                     | `/routing`                     | a 301 redirect                                                        |
+| `virtual_model_name` log column                   | `routing_name`                 | renamed in place, history preserved                                   |
+| `auto_route_match` settings key                   | `auto_model_match`             | read on load (migrated transparently), written back under the new key |
+| config block `routing:`                           | `gateway:`                     | still parsed when no `gateway` block is present                       |
 
 The old `/api/admin/virtual-models` and `/api/admin/routes` endpoints are
 removed; use `/api/admin/routings`.
