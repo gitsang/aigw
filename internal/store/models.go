@@ -243,6 +243,13 @@ type LogFilter struct {
 	To       *time.Time
 }
 
+// StatsWindow is the created_at window that stats are aggregated over. A nil
+// To means no upper bound (up to now).
+type StatsWindow struct {
+	From time.Time
+	To   *time.Time
+}
+
 type Stats struct {
 	TotalRequests    int64             `json:"total_requests"`
 	SuccessRequests  int64             `json:"success_requests"`
@@ -256,6 +263,8 @@ type Stats struct {
 	RequestsByAPI    map[string]int64  `json:"requests_by_api"`
 	RequestsByModel  map[string]int64  `json:"requests_by_model"`
 	RecentSeries     []TimeSeriesPoint `json:"recent_series"`
+	// SeriesGranularity is the trend bucket size: "hour" or "day".
+	SeriesGranularity string `json:"series_granularity"`
 }
 
 type TimeSeriesPoint struct {
