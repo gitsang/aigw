@@ -31,7 +31,7 @@
   import StatusBadge from '$lib/components/app/status-badge.svelte';
   import ConfirmDialog from '$lib/components/app/confirm-dialog.svelte';
 
-  const blank = () => ({ name: '', app: '', allowed_models: [], enabled: true, expires_at: null });
+  const blank = () => ({ name: '', allowed_models: [], enabled: true, expires_at: null });
 
   let keys = $state([]);
   let loading = $state(true);
@@ -85,7 +85,6 @@
     editingId = item.id;
     form = {
       name: item.name,
-      app: item.app || '',
       allowed_models: item.allowed_models || [],
       enabled: item.enabled,
       expires_at: item.expires_at || null
@@ -184,7 +183,6 @@
       <Table.Header>
         <Table.Row>
           <Table.Head>{t('keys.column.name')}</Table.Head>
-          <Table.Head>{t('keys.column.app')}</Table.Head>
           <Table.Head>{t('keys.column.keyPrefix')}</Table.Head>
           <Table.Head>{t('keys.column.allowedModels')}</Table.Head>
           <Table.Head>{t('keys.column.status')}</Table.Head>
@@ -198,14 +196,14 @@
         {#if loading}
           {#each Array(4) as _, i (i)}
             <Table.Row>
-              {#each Array(9) as __, j (j)}
+              {#each Array(8) as __, j (j)}
                 <Table.Cell><Skeleton class="h-4 w-full" /></Table.Cell>
               {/each}
             </Table.Row>
           {/each}
         {:else if !keys.length}
           <Table.Row class="hover:bg-transparent">
-            <Table.Cell colspan={9}>
+            <Table.Cell colspan={8}>
               <Empty.Root class="border-0 py-10">
                 <Empty.Header>
                   <Empty.Media variant="icon"><KeyRoundIcon /></Empty.Media>
@@ -229,7 +227,6 @@
           {#each keys as item (item.id)}
             <Table.Row>
               <Table.Cell class="font-medium">{item.name}</Table.Cell>
-              <Table.Cell class="text-[11px]">{item.app || '—'}</Table.Cell>
               <Table.Cell class="font-mono text-[11px] text-muted-foreground">
                 {item.key_prefix}…
               </Table.Cell>
@@ -327,11 +324,6 @@
             bind:value={form.name}
             placeholder={t('keys.form.namePlaceholder')}
           />
-        </div>
-        <div class="grid gap-1.5">
-          <Label for="k-app">{t('keys.form.app')}</Label>
-          <Input id="k-app" bind:value={form.app} placeholder={t('keys.form.appPlaceholder')} />
-          <p class="text-[10.5px] text-muted-foreground">{t('keys.form.appHint')}</p>
         </div>
         <div class="grid gap-1.5">
           <Label for="k-models">{t('keys.form.allowedModels')}</Label>

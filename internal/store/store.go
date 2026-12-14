@@ -724,12 +724,12 @@ status_code=EXCLUDED.status_code, error=EXCLUDED.error`,
 	return err
 }
 
-const apiKeySelect = `SELECT id, name, app, key_prefix, allowed_models, enabled,
+const apiKeySelect = `SELECT id, name, key_prefix, allowed_models, enabled,
 expires_at, last_used_at, created_at FROM api_keys`
 
 func scanAPIKey(row rowScanner) (APIKey, error) {
 	var k APIKey
-	err := row.Scan(&k.ID, &k.Name, &k.App, &k.KeyPrefix, &k.AllowedModels, &k.Enabled,
+	err := row.Scan(&k.ID, &k.Name, &k.KeyPrefix, &k.AllowedModels, &k.Enabled,
 		&k.ExpiresAt, &k.LastUsedAt, &k.CreatedAt)
 	return k, err
 }
@@ -770,9 +770,9 @@ func (s *Store) CreateAPIKey(ctx context.Context, in APIKeyInput) (APIKey, strin
 	}
 	var id string
 	err = s.pool.QueryRow(ctx, `
-INSERT INTO api_keys (name, app, key_prefix, key_hash, allowed_models, enabled, expires_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		in.Name, in.App, prefix, hashKey(plain), models, enabled,
+INSERT INTO api_keys (name, key_prefix, key_hash, allowed_models, enabled, expires_at)
+VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		in.Name, prefix, hashKey(plain), models, enabled,
 		in.ExpiresAt).Scan(&id)
 	if err != nil {
 		return APIKey{}, "", err
@@ -791,8 +791,8 @@ func (s *Store) UpdateAPIKey(ctx context.Context, id string, in APIKeyInput) (AP
 		enabled = *in.Enabled
 	}
 	cmd, err := s.pool.Exec(ctx, `
-UPDATE api_keys SET name=$2, app=$3, allowed_models=$4, enabled=$5, expires_at=$6
-WHERE id=$1`, id, in.Name, in.App, models, enabled, in.ExpiresAt)
+UPDATE api_keys SET name=$2, allowed_models=$3, enabled=$4, expires_at=$5
+WHERE id=$1`, id, in.Name, models, enabled, in.ExpiresAt)
 	if err != nil {
 		return APIKey{}, err
 	}
@@ -829,11 +829,11 @@ func (s *Store) TouchAPIKey(ctx context.Context, id string) {
 
 func (s *Store) InsertRequestLog(ctx context.Context, l RequestLog) error {
 	_, err := s.pool.Exec(ctx, `
-INSERT INTO request_logs (request_id, api_type, model, upstream_model, app, api_key_name,
+INSERT INTO request_logs (request_id, api_type, model, upstream_model, api_key_name,
 provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
 total_tokens, cost, stream, attempt_count, fallback_used, error, client_ip)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-		l.RequestID, l.APIType, l.Model, l.UpstreamModel, l.App, l.APIKeyName, l.ProviderName,
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+		l.RequestID, l.APIType, l.Model, l.UpstreamModel, l.APIKeyName, l.ProviderName,
 		l.RoutingName, l.StatusCode, l.LatencyMS, l.PromptTokens, l.CompletionTokens, l.TotalTokens,
 		l.Cost, l.Stream, l.AttemptCount, l.FallbackUsed, l.Error, l.ClientIP)
 	return err
@@ -855,9 +855,6 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 	if f.Model != "" {
 		add("model=$%d", f.Model)
 	}
-	if f.App != "" {
-		add("app=$%d", f.App)
-	}
 	if f.KeyName != "" {
 		add("api_key_name=$%d", f.KeyName)
 	}
@@ -870,8 +867,8 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 	if f.Search != "" {
 		args = append(args, "%"+f.Search+"%")
 		where = append(where, fmt.Sprintf(
-			"(model ILIKE $%d OR app ILIKE $%d OR api_key_name ILIKE $%d OR request_id ILIKE $%d)",
-			len(args), len(args), len(args), len(args)))
+			"(model ILIKE $%d OR api_key_name ILIKE $%d OR request_id ILIKE $%d)",
+			len(args), len(args), len(args)))
 	}
 	if f.From != nil {
 		add("created_at >= $%d", *f.From)
@@ -886,7 +883,7 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 	}
 	args = append(args, f.Limit, f.Offset)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
-SELECT id, created_at, request_id, api_type, model, upstream_model, app, api_key_name,
+SELECT id, created_at, request_id, api_type, model, upstream_model, api_key_name,
        provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
        total_tokens, cost::float8, stream, attempt_count, fallback_used, error, client_ip
 FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
@@ -899,7 +896,7 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 	for rows.Next() {
 		var l RequestLog
 		err := rows.Scan(&l.ID, &l.CreatedAt, &l.RequestID, &l.APIType, &l.Model, &l.UpstreamModel,
-			&l.App, &l.APIKeyName, &l.ProviderName, &l.RoutingName, &l.StatusCode, &l.LatencyMS,
+			&l.APIKeyName, &l.ProviderName, &l.RoutingName, &l.StatusCode, &l.LatencyMS,
 			&l.PromptTokens, &l.CompletionTokens, &l.TotalTokens, &l.Cost, &l.Stream,
 			&l.AttemptCount, &l.FallbackUsed, &l.Error, &l.ClientIP)
 		if err != nil {
@@ -914,7 +911,6 @@ func (s *Store) GetStats(ctx context.Context, since time.Time) (Stats, error) {
 	st := Stats{
 		RequestsByAPI:   map[string]int64{},
 		RequestsByModel: map[string]int64{},
-		TopApps:         []StatBreakdown{},
 		RecentSeries:    []TimeSeriesPoint{},
 	}
 	err := s.pool.QueryRow(ctx, `
@@ -964,22 +960,6 @@ GROUP BY model ORDER BY COUNT(*) DESC LIMIT 10`, since)
 			return st, err
 		}
 		st.RequestsByModel[k] = v
-	}
-	rows.Close()
-
-	rows, err = s.pool.Query(ctx, `
-SELECT app, COUNT(*), COALESCE(SUM(cost),0)::float8 FROM request_logs
-WHERE created_at >= $1 AND app <> '' GROUP BY app ORDER BY COUNT(*) DESC LIMIT 10`, since)
-	if err != nil {
-		return st, err
-	}
-	for rows.Next() {
-		var b StatBreakdown
-		if err := rows.Scan(&b.Name, &b.Count, &b.Cost); err != nil {
-			rows.Close()
-			return st, err
-		}
-		st.TopApps = append(st.TopApps, b)
 	}
 	rows.Close()
 

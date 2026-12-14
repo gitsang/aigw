@@ -9,7 +9,6 @@ export default {
   },
   column: {
     name: '名称',
-    app: 'App',
     keyPrefix: 'Key Prefix',
     allowedModels: '允许模型',
     status: '状态',
@@ -37,7 +36,7 @@ export default {
     editTitle: '编辑 API Key',
     createTitle: '创建 API Key',
     createdDescription: '完整 Key 仅展示一次。',
-    formDescription: '名称、业务标识、可用模型与有效期。',
+    formDescription: '名称、可用模型与有效期。',
     copied: '已复制',
     example: '调用示例',
     done: '完成'
@@ -45,9 +44,6 @@ export default {
   form: {
     name: '名称',
     namePlaceholder: 'production-app',
-    app: 'App / 业务标识',
-    appPlaceholder: 'my-app',
-    appHint: '展示在日志与统计中。',
     allowedModels: '允许的模型（逗号分隔，留空允许全部）',
     expiresAt: '过期时间（可选）',
     enabled: '启用该 Key',

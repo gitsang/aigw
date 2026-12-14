@@ -132,7 +132,7 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 		})
 
 		logEntry := store.RequestLog{
-			RequestID: requestID, APIType: apiType, Model: req.Model, App: apiKey.App,
+			RequestID: requestID, APIType: apiType, Model: req.Model,
 			APIKeyName: apiKey.Name, RoutingName: routing.Name, Stream: req.Stream,
 			AttemptCount: len(result.Attempts), FallbackUsed: result.FallbackUsed,
 			ClientIP: clientIP(r),

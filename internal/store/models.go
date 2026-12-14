@@ -192,7 +192,6 @@ type APITypeResolution struct {
 type APIKey struct {
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
-	App           string     `json:"app"`
 	KeyPrefix     string     `json:"key_prefix"`
 	AllowedModels []string   `json:"allowed_models"`
 	Enabled       bool       `json:"enabled"`
@@ -203,7 +202,6 @@ type APIKey struct {
 
 type APIKeyInput struct {
 	Name          string     `json:"name"`
-	App           string     `json:"app"`
 	AllowedModels []string   `json:"allowed_models"`
 	Enabled       *bool      `json:"enabled"`
 	ExpiresAt     *time.Time `json:"expires_at"`
@@ -216,7 +214,6 @@ type RequestLog struct {
 	APIType          string    `json:"api_type"`
 	Model            string    `json:"model"`
 	UpstreamModel    string    `json:"upstream_model"`
-	App              string    `json:"app"`
 	APIKeyName       string    `json:"api_key_name"`
 	ProviderName     string    `json:"provider_name"`
 	RoutingName      string    `json:"routing_name"`
@@ -238,7 +235,6 @@ type LogFilter struct {
 	Offset   int
 	APIType  string
 	Model    string
-	App      string
 	KeyName  string
 	Provider string
 	Status   int
@@ -259,14 +255,7 @@ type Stats struct {
 	TotalCost        float64           `json:"total_cost"`
 	RequestsByAPI    map[string]int64  `json:"requests_by_api"`
 	RequestsByModel  map[string]int64  `json:"requests_by_model"`
-	TopApps          []StatBreakdown   `json:"top_apps"`
 	RecentSeries     []TimeSeriesPoint `json:"recent_series"`
-}
-
-type StatBreakdown struct {
-	Name  string  `json:"name"`
-	Count int64   `json:"count"`
-	Cost  float64 `json:"cost"`
 }
 
 type TimeSeriesPoint struct {

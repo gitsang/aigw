@@ -116,13 +116,16 @@ type BackupTarget struct {
 
 type BackupAPIKey struct {
 	Name          string     `json:"name"`
-	App           string     `json:"app"`
 	KeyPrefix     string     `json:"key_prefix"`
 	KeyHash       string     `json:"key_hash"`
 	AllowedModels []string   `json:"allowed_models"`
 	Enabled       *bool      `json:"enabled,omitempty"`
 	ExpiresAt     *time.Time `json:"expires_at"`
 	CreatedAt     *time.Time `json:"created_at,omitempty"`
+
+	// App is accepted for compatibility with backups exported before the app
+	// field was removed and is ignored on import. It is never set on export.
+	App string `json:"app,omitempty"`
 }
 
 // BackupResult reports what a restore wrote.
@@ -184,7 +187,7 @@ SELECT id, routing_id, role, provider_id, COALESCE(provider_model_id::text, ''),
 FROM routing_targets ORDER BY created_at ASC, id ASC`
 
 const backupAPIKeySelect = `
-SELECT name, app, key_prefix, key_hash, allowed_models, enabled, expires_at, created_at
+SELECT name, key_prefix, key_hash, allowed_models, enabled, expires_at, created_at
 FROM api_keys ORDER BY created_at ASC, id ASC`
 
 // ExportBackup reads the whole configuration. Provider secrets are copied as
@@ -345,7 +348,7 @@ func (s *Store) exportAPIKeys(ctx context.Context) ([]BackupAPIKey, error) {
 		var k BackupAPIKey
 		var enabled bool
 		var createdAt time.Time
-		if err := rows.Scan(&k.Name, &k.App, &k.KeyPrefix, &k.KeyHash, &k.AllowedModels,
+		if err := rows.Scan(&k.Name, &k.KeyPrefix, &k.KeyHash, &k.AllowedModels,
 			&enabled, &k.ExpiresAt, &createdAt); err != nil {
 			return nil, err
 		}
@@ -834,9 +837,9 @@ func insertBackupAPIKey(ctx context.Context, tx pgx.Tx, k BackupAPIKey) error {
 		allowed = []string{}
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO api_keys (name, app, key_prefix, key_hash, allowed_models, enabled, expires_at, created_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE($8::timestamptz, now()))`,
-		k.Name, k.App, k.KeyPrefix, k.KeyHash, allowed, boolOr(k.Enabled, true),
+INSERT INTO api_keys (name, key_prefix, key_hash, allowed_models, enabled, expires_at, created_at)
+VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7::timestamptz, now()))`,
+		k.Name, k.KeyPrefix, k.KeyHash, allowed, boolOr(k.Enabled, true),
 		k.ExpiresAt, timeOrNow(k.CreatedAt)); err != nil {
 		return mapBackupErr(err, "API key (key_hash)")
 	}

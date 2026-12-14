@@ -210,7 +210,6 @@ CREATE TABLE IF NOT EXISTS target_health (
 CREATE TABLE IF NOT EXISTS api_keys (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
-    app TEXT NOT NULL DEFAULT '',
     key_prefix TEXT NOT NULL,
     key_hash TEXT NOT NULL UNIQUE,
     allowed_models TEXT[] NOT NULL DEFAULT '{}'::TEXT[],
@@ -227,7 +226,6 @@ CREATE TABLE IF NOT EXISTS request_logs (
     api_type TEXT NOT NULL,
     model TEXT NOT NULL,
     upstream_model TEXT NOT NULL DEFAULT '',
-    app TEXT NOT NULL DEFAULT '',
     api_key_name TEXT NOT NULL DEFAULT '',
     provider_name TEXT NOT NULL DEFAULT '',
     routing_name TEXT NOT NULL DEFAULT '',
@@ -246,9 +244,12 @@ CREATE TABLE IF NOT EXISTS request_logs (
 -- Routing-level policies are no longer logged.
 ALTER TABLE request_logs DROP COLUMN IF EXISTS fallback_policy;
 ALTER TABLE request_logs DROP COLUMN IF EXISTS retry_policy;
+-- The per-key "app" label and its log column were removed.
+ALTER TABLE api_keys DROP COLUMN IF EXISTS app;
+ALTER TABLE request_logs DROP COLUMN IF EXISTS app;
+DROP INDEX IF EXISTS idx_request_logs_app;
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_request_logs_model ON request_logs(model);
-CREATE INDEX IF NOT EXISTS idx_request_logs_app ON request_logs(app);
 CREATE INDEX IF NOT EXISTS idx_request_logs_api_type ON request_logs(api_type);
 CREATE INDEX IF NOT EXISTS idx_routing_targets_routing_id ON routing_targets(routing_id);
 CREATE INDEX IF NOT EXISTS idx_routing_targets_provider_id ON routing_targets(provider_id);

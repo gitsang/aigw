@@ -10,7 +10,6 @@ export default {
   },
   column: {
     name: 'Name',
-    app: 'App',
     keyPrefix: 'Key Prefix',
     allowedModels: 'Allowed models',
     status: 'Status',
@@ -38,7 +37,7 @@ export default {
     editTitle: 'Edit API Key',
     createTitle: 'Create API Key',
     createdDescription: 'The full key is shown only once.',
-    formDescription: 'Name, app identifier, allowed models and expiry.',
+    formDescription: 'Name, allowed models and expiry.',
     copied: 'Copied',
     example: 'Example request',
     done: 'Done'
@@ -46,9 +45,6 @@ export default {
   form: {
     name: 'Name',
     namePlaceholder: 'production-app',
-    app: 'App / business identifier',
-    appPlaceholder: 'my-app',
-    appHint: 'Shown in logs and stats.',
     allowedModels: 'Allowed models (comma-separated, leave empty to allow all)',
     expiresAt: 'Expires at (optional)',
     enabled: 'Enable this key',

@@ -62,16 +62,16 @@ SvelteKit management console.
 - **Multi API key management**
   - Create/list/update/delete client API keys from the UI.
   - Only a SHA-256 hash is stored; the plaintext key is shown exactly once.
-  - Optional app label, allowed-model allowlist, expiry time and enable flag.
+  - Allowed-model allowlist, expiry time and enable flag.
   - Provider secrets are encrypted at rest with AES-256-GCM.
 - **Cost accounting** — pricing is per model (input/output per 1M tokens); each log
   row stores computed cost based on the model actually used.
 - **Observability**
-  - Full request log: time, entry protocol, model, upstream model, app, API key name,
+  - Full request log: time, entry protocol, model, upstream model, API key name,
     provider, routing name, status, latency, prompt/completion/total tokens, cost,
     stream flag, attempt count, fallback used, error, client IP.
   - Dashboard: request counts, success rate, avg/P95 latency, token totals, cost,
-    model distribution, per-hour request series, app breakdown.
+    model distribution and per-hour request series.
 - **Configuration backup & restore** — the Settings page exports the whole
   configuration (settings, providers, provider models, routings and API key
   records) as one JSON file and restores it back. Provider secrets are exported

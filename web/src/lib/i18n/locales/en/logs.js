@@ -44,7 +44,7 @@ export default {
     totalCount: '{count} entries',
     totalCount_one: '{count} entry',
     pageInfo: 'Page {page} of {pages} · {limit} per page',
-    searchPlaceholder: 'Search model / app / key / request id',
+    searchPlaceholder: 'Search model / key / request id',
     allApis: 'All APIs',
     column: {
       time: 'Time',

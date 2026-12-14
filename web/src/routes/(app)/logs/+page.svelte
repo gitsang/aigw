@@ -60,7 +60,7 @@
   let loading = $state(false);
   let statsLoading = $state(false);
   let error = $state('');
-  let filters = $state({ search: '', api_type: '', model: '', app: '', status: '' });
+  let filters = $state({ search: '', api_type: '', model: '', status: '' });
   let lastUpdated = $state(null);
 
   const successRate = $derived(
@@ -124,7 +124,7 @@
   }
 
   function resetFilters() {
-    filters = { search: '', api_type: '', model: '', app: '', status: '' };
+    filters = { search: '', api_type: '', model: '', status: '' };
     offset = 0;
     loadLogs();
   }
@@ -325,7 +325,7 @@
       </span>
     </div>
 
-    <form class="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(200px,1.6fr)_minmax(150px,1fr)_minmax(120px,1fr)_minmax(120px,1fr)_auto_auto]" onsubmit={applyFilters}>
+    <form class="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(200px,1.6fr)_minmax(150px,1fr)_minmax(120px,1fr)_auto_auto]" onsubmit={applyFilters}>
       <InputGroup.Root>
         <InputGroup.Addon><SearchIcon /></InputGroup.Addon>
         <InputGroup.Input
@@ -346,7 +346,6 @@
       </Select.Root>
 
       <Input placeholder="model" bind:value={filters.model} />
-      <Input placeholder="app" bind:value={filters.app} />
 
       <Button type="submit" disabled={loading}>{t('common.action.search')}</Button>
       <Button type="button" variant="ghost" onclick={resetFilters}>
@@ -412,10 +411,7 @@
                 <StatusBadge tone="info">{apiSchemaLabel(log.api_type) || '—'}</StatusBadge>
               </Table.Cell>
               <Table.Cell class="max-w-[130px]">
-                <div class="truncate text-[11px]">{log.app || '—'}</div>
-                <div class="truncate text-[10px] text-muted-foreground">
-                  {log.api_key_name || '—'}
-                </div>
+                <div class="truncate text-[11px]">{log.api_key_name || '—'}</div>
               </Table.Cell>
               <Table.Cell class="max-w-[150px]">
                 <div class="truncate text-[11px]">{log.provider_name || '—'}</div>

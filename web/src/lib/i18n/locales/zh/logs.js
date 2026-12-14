@@ -41,7 +41,7 @@ export default {
     title: '调用日志',
     totalCount: '共 {count} 条',
     pageInfo: '第 {page} / {pages} 页 · 每页 {limit} 条',
-    searchPlaceholder: '搜索 model / app / key / request id',
+    searchPlaceholder: '搜索 model / key / request id',
     allApis: '全部 API',
     column: {
       time: '时间',
