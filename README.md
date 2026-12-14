@@ -283,6 +283,14 @@ per target and never per routing rule:
    its models, role LB/fallback, weight and target priority). Routing accepts
    **every** entry protocol; nothing about protocols is configured there.
 
+   A target's model field is a type-ahead: it lists the provider's catalog
+   models and filters them as you type, and any text that matches no catalog
+   model is accepted as a **manual upstream model id**. That keeps a target
+   configurable when the provider's `GET /models` cannot be reached, returns
+   nothing, or does not list the model you need — the target then stores
+   `upstream_model` verbatim instead of a catalog `provider_model_id` (the
+   console marks such targets as *manual*).
+
 Resolution rules for an inbound request:
 
 - The requested `model` is split at the first `/`: the prefix is the provider

@@ -32,8 +32,10 @@
   const blankTarget = (role = 'lb') => ({
     role,
     provider_id: '',
-    provider_model_id: '',
-    upstream_model: '',
+    model: '',
+    // Bookkeeping for edits: not sent to the API, see save().
+    original_model_id: '',
+    original_model_text: '',
     weight: 50,
     priority: 0,
     enabled: true
@@ -97,10 +99,10 @@
     for (const provider of providers) await ensureModels(provider.id);
     if (providers.length) {
       form.targets[0].provider_id = providers[0].id;
-      form.targets[0].provider_model_id = providerModels[providers[0].id]?.[0]?.id || '';
+      form.targets[0].model = modelsFor(providers[0].id)[0]?.model_id || '';
       if (providers[1]) {
         form.targets[1].provider_id = providers[1].id;
-        form.targets[1].provider_model_id = providerModels[providers[1].id]?.[0]?.id || '';
+        form.targets[1].model = modelsFor(providers[1].id)[0]?.model_id || '';
       }
     }
     modalOpen = true;
@@ -108,26 +110,37 @@
 
   async function openEdit(routing) {
     editingId = routing.id;
+    const targets = [];
+    for (const target of routing.targets) {
+      if (target.provider_id) await ensureModels(target.provider_id);
+      // Catalog model → its model_id; manual target → the stored upstream model text.
+      const list = modelsFor(target.provider_id);
+      const catalog = target.provider_model_id
+        ? list.find((model) => model.id === target.provider_model_id)
+        : null;
+      // The catalog could not be loaded, so the existing link cannot be re-verified:
+      // remember it and keep it as long as the user does not change the text.
+      const unverified = target.provider_model_id && !catalog && !list.length;
+      targets.push({
+        id: target.id,
+        role: target.role,
+        provider_id: target.provider_id,
+        model: catalog ? catalog.model_id : target.upstream_model || '',
+        original_model_id: unverified ? target.provider_model_id : '',
+        original_model_text: unverified ? target.upstream_model || '' : '',
+        weight: target.weight,
+        priority: target.priority,
+        enabled: target.enabled
+      });
+    }
     form = {
       name: routing.name,
       description: routing.description || '',
       rules: routing.rules || '',
       priority: routing.priority ?? null,
       enabled: routing.enabled,
-      targets: routing.targets.map((target) => ({
-        id: target.id,
-        role: target.role,
-        provider_id: target.provider_id,
-        provider_model_id: target.provider_model_id || '',
-        upstream_model: target.upstream_model,
-        weight: target.weight,
-        priority: target.priority,
-        enabled: target.enabled
-      }))
+      targets
     };
-    for (const target of form.targets) {
-      if (target.provider_id) await ensureModels(target.provider_id);
-    }
     modalOpen = true;
   }
 
@@ -136,12 +149,14 @@
     if (providers.length) {
       target.provider_id = providers[0].id;
       const list = await ensureModels(target.provider_id);
-      target.provider_model_id = list[0]?.id || '';
+      target.model = list[0]?.model_id || '';
     }
+    closeSuggestions();
     form.targets = [...form.targets, target];
   }
 
   function removeTarget(index) {
+    closeSuggestions();
     form.targets = form.targets.filter((_, i) => i !== index);
   }
 
@@ -166,19 +181,86 @@
       i === index ? { ...target, ...patch } : target
     );
   }
+
+  // A catalog model whose model_id matches the typed text (exact first, then case-insensitive).
+  function catalogModel(providerID, text) {
+    const value = text.trim();
+    if (!value) return null;
+    const list = modelsFor(providerID);
+    return (
+      list.find((model) => model.model_id === value) ??
+      list.find((model) => (model.model_id || '').toLowerCase() === value.toLowerCase()) ??
+      null
+    );
+  }
+  function isManualModel(target) {
+    const value = (target.model || '').trim();
+    if (!value) return false;
+    if (catalogModel(target.provider_id, value)) return false;
+    // An unchanged catalog-backed target stays catalog-backed even if the list did not load.
+    return !(target.original_model_id && target.original_model_text === value);
+  }
+  function suggestModels(providerID, text) {
+    const needle = (text || '').trim().toLowerCase();
+    const list = modelsFor(providerID);
+    const matched = needle
+      ? list.filter(
+          (model) =>
+            (model.model_id || '').toLowerCase().includes(needle) ||
+            (model.display_name || '').toLowerCase().includes(needle)
+        )
+      : list;
+    return matched.slice(0, 50);
+  }
+
+  let openModelIndex = $state(-1);
+  let activeModelIndex = $state(-1);
+
+  function closeSuggestions() {
+    openModelIndex = -1;
+    activeModelIndex = -1;
+  }
+  function pickModel(index, modelID) {
+    updateTarget(index, { model: modelID });
+    closeSuggestions();
+  }
+  function onModelKeydown(event, index) {
+    const target = form.targets[index];
+    const suggestions = suggestModels(target.provider_id, target.model);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!suggestions.length) return;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const base = openModelIndex === index ? activeModelIndex : -1;
+      activeModelIndex = (base + step + suggestions.length) % suggestions.length;
+      openModelIndex = index;
+    } else if (event.key === 'Enter') {
+      if (openModelIndex === index && suggestions[activeModelIndex]) {
+        event.preventDefault();
+        pickModel(index, suggestions[activeModelIndex].model_id);
+      }
+    } else if (event.key === 'Escape' && openModelIndex === index) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSuggestions();
+    }
+  }
+  function onModelBlur(event) {
+    if (!event.currentTarget.contains(event.relatedTarget)) closeSuggestions();
+  }
+
   async function onProviderChange(index) {
-    updateTarget(index, { provider_model_id: '', upstream_model: '' });
+    updateTarget(index, { model: '', original_model_id: '', original_model_text: '' });
     const target = form.targets[index];
     const list = await ensureModels(target.provider_id);
-    const next = { ...form.targets[index] };
-    if (list.length) next.provider_model_id = list[0].id;
-    updateTarget(index, next);
+    if (!list.length) return;
+    updateTarget(index, { model: list[0].model_id });
   }
 
   async function save() {
     if (!form.name.trim()) return toast.error(t('routing.toast.nameRequired'));
     if (!form.targets.length) return toast.error(t('routing.toast.targetRequired'));
-    if (form.targets.some((target) => !target.provider_id || !target.provider_model_id)) {
+    if (form.targets.some((target) => !target.provider_id || !(target.model || '').trim())) {
       return toast.error(t('routing.toast.targetIncomplete'));
     }
     saving = true;
@@ -192,7 +274,26 @@
       const payload = {
         ...form,
         priority,
-        targets: form.targets.map((target) => ({ ...target }))
+        targets: form.targets.map((target) => {
+          const text = target.model.trim();
+          const catalog = catalogModel(target.provider_id, text);
+          // Unchanged text of a catalog-backed target keeps its link even when the
+          // provider's model list could not be loaded (otherwise it would degrade to manual).
+          const keepOriginal =
+            !catalog &&
+            target.original_model_id &&
+            target.original_model_text === text;
+          return {
+            id: target.id,
+            role: target.role,
+            provider_id: target.provider_id,
+            provider_model_id: catalog ? catalog.id : keepOriginal ? target.original_model_id : '',
+            upstream_model: catalog ? '' : keepOriginal ? '' : text,
+            weight: target.weight,
+            priority: target.priority,
+            enabled: target.enabled
+          };
+        })
       };
       if (editingId) {
         await api(`/api/admin/routings/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -485,10 +586,8 @@
       </div>
 
       {#each form.targets as target, index (index)}
-        {@const targetModelItems = modelsFor(target.provider_id).map((model) => ({
-          value: model.id,
-          label: model.model_id
-        }))}
+        {@const suggestions = suggestModels(target.provider_id, target.model)}
+        {@const manual = isManualModel(target)}
         <div class="space-y-2 rounded-lg border bg-muted/30 p-2.5">
           <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-[110px_1fr_1.3fr_90px_32px]">
             <div class="grid gap-1">
@@ -534,22 +633,62 @@
               <Label for={`t-model-${index}`} class="text-[10px] text-muted-foreground"
                 >{t('routing.target.model')}</Label
               >
-              <Select.Root
-                type="single"
-                bind:value={target.provider_model_id}
-                items={targetModelItems}
-              >
-                <Select.Trigger class="w-full" id={`t-model-${index}`}>
-                  <Select.Value placeholder={t('routing.target.selectModel')} />
-                </Select.Trigger>
-                <Select.Content>
-                  {#each targetModelItems as option (option.value)}
-                    <Select.Item value={option.value} label={option.label}>
-                      {option.label}
-                    </Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
+              <div onfocusout={onModelBlur}>
+                <Input
+                  id={`t-model-${index}`}
+                  bind:value={target.model}
+                  placeholder={t('routing.target.modelPlaceholder')}
+                  autocomplete="off"
+                  spellcheck="false"
+                  class="font-mono text-[11px]"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={openModelIndex === index}
+                  aria-controls={`t-model-list-${index}`}
+                  aria-activedescendant={openModelIndex === index && activeModelIndex >= 0
+                    ? `t-model-option-${index}-${activeModelIndex}`
+                    : undefined}
+                  oninput={() => (openModelIndex = index)}
+                  onfocus={() => (openModelIndex = index)}
+                  onkeydown={(event) => onModelKeydown(event, index)}
+                />
+                {#if openModelIndex === index && suggestions.length}
+                  <div
+                    id={`t-model-list-${index}`}
+                    role="listbox"
+                    class="mt-1 max-h-44 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-sm"
+                  >
+                    {#each suggestions as suggestion, suggestionIndex (suggestion.id)}
+                      <button
+                        type="button"
+                        id={`t-model-option-${index}-${suggestionIndex}`}
+                        role="option"
+                        aria-selected={suggestionIndex === activeModelIndex}
+                        tabindex="-1"
+                        class="flex w-full items-baseline justify-between gap-2 rounded-sm px-2 py-1 text-left text-[11px] hover:bg-accent hover:text-accent-foreground data-[active=true]:bg-accent data-[active=true]:text-accent-foreground"
+                        data-active={suggestionIndex === activeModelIndex}
+                        onmousedown={(event) => event.preventDefault()}
+                        onclick={() => pickModel(index, suggestion.model_id)}
+                      >
+                        <span class="truncate font-mono">{suggestion.model_id}</span>
+                        {#if suggestion.display_name && suggestion.display_name !== suggestion.model_id}
+                          <span class="shrink-0 truncate text-[10px] text-muted-foreground"
+                            >{suggestion.display_name}</span
+                          >
+                        {/if}
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+              {#if manual}
+                <span
+                  class="inline-flex w-fit items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-px text-[10px] text-amber-700 dark:text-amber-400"
+                  title={t('routing.target.manualModel')}
+                >
+                  {t('routing.target.manualModelShort')}
+                </span>
+              {/if}
             </div>
             <div class="grid gap-1">
               <Label for={`t-weight-${index}`} class="text-[10px] text-muted-foreground"

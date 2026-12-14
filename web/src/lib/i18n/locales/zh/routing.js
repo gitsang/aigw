@@ -42,7 +42,10 @@ export default {
     weight: '权重',
     selectProvider: '选择…',
     selectModel: '选择 Model…',
-    noModels: '该 Provider 还没有模型。',
+    modelPlaceholder: '输入或选择 Model ID…',
+    manualModel: '手动上游 Model — 不在该 Provider 的模型库中',
+    manualModelShort: '手动',
+    noModels: '该 Provider 暂无可选模型 — 可直接手动输入 Model ID。',
     deleteAria: '删除 target'
   },
   dialog: {

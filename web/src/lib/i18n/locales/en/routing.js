@@ -43,7 +43,10 @@ export default {
     weight: 'Weight',
     selectProvider: 'Select…',
     selectModel: 'Select model…',
-    noModels: 'This Provider has no models yet.',
+    modelPlaceholder: 'Type or pick a model id…',
+    manualModel: 'Manual upstream model — not in this Provider\'s catalog',
+    manualModelShort: 'manual',
+    noModels: 'No models found for this Provider — type a model id manually.',
     deleteAria: 'Delete target'
   },
   dialog: {
