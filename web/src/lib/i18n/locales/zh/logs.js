@@ -7,7 +7,18 @@ export default {
     '1h': '近 1 小时',
     '24h': '近 24 小时',
     '7d': '近 7 天',
-    '30d': '近 30 天'
+    '30d': '近 30 天',
+    today: '今天',
+    week: '本周',
+    weekHint: '从本周一 00:00（本地时间）到现在',
+    month: '本月',
+    custom: '自定义范围',
+    from: '开始（本地时间 · 精确到秒）',
+    to: '结束（本地时间 · 精确到秒）',
+    apply: '应用范围',
+    customHint: '精确到秒，按本地时区解释。',
+    invalidEmpty: '请同时选择开始和结束时间。',
+    invalidOrder: '结束时间不能早于开始时间。'
   },
   stats: {
     totalRequests: '总请求',
@@ -25,6 +36,8 @@ export default {
   trend: {
     title: '请求趋势',
     description: '按小时聚合的请求量',
+    descriptionDaily: '按天聚合的请求量',
+    window: '{from} → {to}',
     emptyTitle: '暂无趋势数据',
     emptyDescription: '当前时间窗口内暂无请求。'
   },

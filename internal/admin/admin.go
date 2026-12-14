@@ -343,16 +343,16 @@ func (h *Handler) logs(w http.ResponseWriter, r *http.Request) {
 		Status:   status,
 		Search:   q.Get("search"),
 	}
-	if v := q.Get("from"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			filter.From = &t
-		}
+	window, msg := parseTimeWindow(q.Get("from"), q.Get("to"))
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
 	}
-	if v := q.Get("to"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			filter.To = &t
-		}
+	if !window.From.IsZero() {
+		from := window.From
+		filter.From = &from
 	}
+	filter.To = window.To
 	items, total, err := h.store.ListLogs(r.Context(), filter)
 	if err != nil {
 		h.fail(w, err)
@@ -363,17 +363,58 @@ func (h *Handler) logs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
-	since := time.Now().Add(-24 * time.Hour)
-	switch r.URL.Query().Get("range") {
-	case "1h":
-		since = time.Now().Add(-time.Hour)
-	case "7d":
-		since = time.Now().Add(-7 * 24 * time.Hour)
-	case "30d":
-		since = time.Now().Add(-30 * 24 * time.Hour)
+// parseTimeWindow parses optional RFC3339 `from`/`to` query bounds. It returns
+// an error message suitable for a 400 response when a bound is malformed or
+// the range is inverted. Both bounds are optional.
+func parseTimeWindow(fromRaw, toRaw string) (store.StatsWindow, string) {
+	var window store.StatsWindow
+	if v := strings.TrimSpace(fromRaw); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return window, "from must be an RFC3339 timestamp"
+		}
+		window.From = t
 	}
-	stats, err := h.store.GetStats(r.Context(), since)
+	if v := strings.TrimSpace(toRaw); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return window, "to must be an RFC3339 timestamp"
+		}
+		window.To = &t
+	}
+	if window.To != nil && !window.From.IsZero() && window.To.Before(window.From) {
+		return window, "to must not be before from"
+	}
+	return window, ""
+}
+
+// statsRangeStart resolves the legacy `range` preset (1h/24h/7d/30d) into a
+// lower bound relative to now. Unknown or empty values fall back to 24h.
+func statsRangeStart(preset string, now time.Time) time.Time {
+	switch preset {
+	case "1h":
+		return now.Add(-time.Hour)
+	case "7d":
+		return now.Add(-7 * 24 * time.Hour)
+	case "30d":
+		return now.Add(-30 * 24 * time.Hour)
+	default:
+		return now.Add(-24 * time.Hour)
+	}
+}
+
+func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	window, msg := parseTimeWindow(q.Get("from"), q.Get("to"))
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return
+	}
+	// Explicit from/to take precedence over the legacy range preset.
+	if window.From.IsZero() {
+		window.From = statsRangeStart(q.Get("range"), time.Now())
+	}
+	stats, err := h.store.GetStats(r.Context(), window)
 	if err != nil {
 		h.fail(w, err)
 		return

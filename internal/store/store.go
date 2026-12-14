@@ -910,13 +910,24 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 	return out, total, rows.Err()
 }
 
-func (s *Store) GetStats(ctx context.Context, since time.Time) (Stats, error) {
+func (s *Store) GetStats(ctx context.Context, window StatsWindow) (Stats, error) {
 	st := Stats{
 		RequestsByAPI:   map[string]int64{},
 		RequestsByModel: map[string]int64{},
 		TopApps:         []StatBreakdown{},
 		RecentSeries:    []TimeSeriesPoint{},
 	}
+	if window.From.IsZero() {
+		window.From = time.Now().Add(-24 * time.Hour)
+	}
+	granularity := seriesBucket(window, time.Now())
+	st.SeriesGranularity = granularity
+	const where = `created_at >= $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`
+	var toArg any
+	if window.To != nil {
+		toArg = *window.To
+	}
+	args := []any{window.From, toArg}
 	err := s.pool.QueryRow(ctx, `
 SELECT COUNT(*),
        COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 400),
@@ -927,15 +938,15 @@ SELECT COUNT(*),
        COALESCE(SUM(prompt_tokens),0)::bigint,
        COALESCE(SUM(completion_tokens),0)::bigint,
        COALESCE(SUM(cost),0)::float8
-FROM request_logs WHERE created_at >= $1`, since).Scan(
+FROM request_logs WHERE `+where, args...).Scan(
 		&st.TotalRequests, &st.SuccessRequests, &st.FailedRequests, &st.AvgLatencyMS,
 		&st.P95LatencyMS, &st.TotalTokens, &st.PromptTokens, &st.CompletionTokens, &st.TotalCost)
 	if err != nil {
 		return st, err
 	}
 	rows, err := s.pool.Query(ctx, `
-SELECT api_type, COUNT(*) FROM request_logs WHERE created_at >= $1
-GROUP BY api_type`, since)
+SELECT api_type, COUNT(*) FROM request_logs WHERE `+where+`
+GROUP BY api_type`, args...)
 	if err != nil {
 		return st, err
 	}
@@ -951,8 +962,8 @@ GROUP BY api_type`, since)
 	rows.Close()
 
 	rows, err = s.pool.Query(ctx, `
-SELECT model, COUNT(*) FROM request_logs WHERE created_at >= $1
-GROUP BY model ORDER BY COUNT(*) DESC LIMIT 10`, since)
+SELECT model, COUNT(*) FROM request_logs WHERE `+where+`
+GROUP BY model ORDER BY COUNT(*) DESC LIMIT 10`, args...)
 	if err != nil {
 		return st, err
 	}
@@ -969,7 +980,7 @@ GROUP BY model ORDER BY COUNT(*) DESC LIMIT 10`, since)
 
 	rows, err = s.pool.Query(ctx, `
 SELECT app, COUNT(*), COALESCE(SUM(cost),0)::float8 FROM request_logs
-WHERE created_at >= $1 AND app <> '' GROUP BY app ORDER BY COUNT(*) DESC LIMIT 10`, since)
+WHERE `+where+` AND app <> '' GROUP BY app ORDER BY COUNT(*) DESC LIMIT 10`, args...)
 	if err != nil {
 		return st, err
 	}
@@ -984,10 +995,10 @@ WHERE created_at >= $1 AND app <> '' GROUP BY app ORDER BY COUNT(*) DESC LIMIT 1
 	rows.Close()
 
 	rows, err = s.pool.Query(ctx, `
-SELECT date_trunc('hour', created_at) AS bucket, COUNT(*),
+SELECT date_trunc('`+granularity+`', created_at) AS bucket, COUNT(*),
        COALESCE(SUM(total_tokens),0)::bigint, COALESCE(SUM(cost),0)::float8
-FROM request_logs WHERE created_at >= $1
-GROUP BY bucket ORDER BY bucket ASC`, since)
+FROM request_logs WHERE `+where+`
+GROUP BY bucket ORDER BY bucket ASC`, args...)
 	if err != nil {
 		return st, err
 	}
@@ -1000,6 +1011,19 @@ GROUP BY bucket ORDER BY bucket ASC`, since)
 		st.RecentSeries = append(st.RecentSeries, p)
 	}
 	return st, rows.Err()
+}
+
+// seriesBucket picks the trend aggregation granularity for a stats window:
+// windows longer than 72 hours are bucketed by day, shorter ones by hour.
+func seriesBucket(window StatsWindow, now time.Time) string {
+	end := now
+	if window.To != nil && window.To.Before(end) {
+		end = *window.To
+	}
+	if end.Sub(window.From) > 72*time.Hour {
+		return "day"
+	}
+	return "hour"
 }
 
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }

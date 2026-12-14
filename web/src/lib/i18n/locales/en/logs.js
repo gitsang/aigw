@@ -8,7 +8,18 @@ export default {
     '1h': 'Last hour',
     '24h': 'Last 24 hours',
     '7d': 'Last 7 days',
-    '30d': 'Last 30 days'
+    '30d': 'Last 30 days',
+    today: 'Today',
+    week: 'This Week',
+    weekHint: 'From Monday 00:00 (local time) until now',
+    month: 'This Month',
+    custom: 'Custom range',
+    from: 'Start (local time · seconds)',
+    to: 'End (local time · seconds)',
+    apply: 'Apply range',
+    customHint: 'Precise to the second, interpreted in your local timezone.',
+    invalidEmpty: 'Pick both a start and an end date-time.',
+    invalidOrder: 'The end must not be before the start.'
   },
   stats: {
     totalRequests: 'Total requests',
@@ -26,6 +37,8 @@ export default {
   trend: {
     title: 'Request trend',
     description: 'Requests aggregated by hour',
+    descriptionDaily: 'Requests aggregated by day',
+    window: '{from} → {to}',
     emptyTitle: 'No trend data yet',
     emptyDescription: 'No requests in this time window.'
   },

@@ -16,7 +16,7 @@
 
   import { api, fmtCost, fmtLatency, fmtNumber, fmtTime, fmtTimeOfDay } from '$lib/api';
   import { formatHourMinute } from '$lib/i18n/format.js';
-  import { t } from '$lib/i18n/index.svelte.js';
+  import { intlLocale, t } from '$lib/i18n/index.svelte.js';
   import { apiSchemaLabel, API_PROTOCOLS } from '$lib/api-schema.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -39,8 +39,49 @@
     { value: '1h', labelKey: 'logs.range.1h' },
     { value: '24h', labelKey: 'logs.range.24h' },
     { value: '7d', labelKey: 'logs.range.7d' },
-    { value: '30d', labelKey: 'logs.range.30d' }
+    { value: '30d', labelKey: 'logs.range.30d' },
+    { value: 'today', labelKey: 'logs.range.today' },
+    { value: 'week', labelKey: 'logs.range.week', hintKey: 'logs.range.weekHint' },
+    { value: 'month', labelKey: 'logs.range.month' }
   ];
+  const DEFAULT_RANGE = '24h';
+
+  function localMidnight(date) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+  }
+
+  // ISO week: Monday 00:00 local time.
+  function startOfWeek(date) {
+    const start = localMidnight(date);
+    const offset = (start.getDay() + 6) % 7;
+    start.setDate(start.getDate() - offset);
+    return start;
+  }
+
+  function resolvePreset(preset, now) {
+    switch (preset) {
+      case '1h':
+        return { from: new Date(now.getTime() - 60 * 60 * 1000), to: now };
+      case '7d':
+        return { from: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000), to: now };
+      case '30d':
+        return { from: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000), to: now };
+      case 'today':
+        return { from: localMidnight(now), to: now };
+      case 'week':
+        return { from: startOfWeek(now), to: now };
+      case 'month':
+        return { from: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0), to: now };
+      default:
+        return { from: new Date(now.getTime() - 24 * 60 * 60 * 1000), to: now };
+    }
+  }
+
+  // Format a Date as a local datetime-local value with second precision.
+  function toLocalInput(date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
 
   const API_TYPE_ITEMS = $derived([
     { value: '', label: t('logs.table.allApis') },
@@ -51,7 +92,13 @@
     requests: { label: t('logs.chart.requests'), color: 'var(--chart-2)' }
   });
 
-  let range = $state('24h');
+  let range = $state(DEFAULT_RANGE);
+  let customOpen = $state(false);
+  let customFrom = $state('');
+  let customTo = $state('');
+  let customRange = $state(null);
+  let rangeError = $state('');
+  let activeWindow = $state(null);
   let stats = $state(null);
   let logs = $state([]);
   let total = $state(0);
@@ -70,7 +117,10 @@
   );
   const pages = $derived(Math.max(1, Math.ceil(total / limit)));
   const page = $derived(Math.floor(offset / limit) + 1);
-  const activeRange = $derived(RANGES.find((item) => item.value === range) ?? RANGES[1]);
+  const activeRange = $derived(RANGES.find((item) => item.value === range) ?? null);
+  const activeRangeLabel = $derived(
+    activeRange ? t(activeRange.labelKey) : t('logs.range.custom')
+  );
   const series = $derived(
     (stats?.recent_series || []).map((point) => ({
       date: new Date(point.time),
@@ -85,10 +135,25 @@
   const apiRows = $derived(Object.entries(stats?.requests_by_api || {}));
   const maxModel = $derived(Math.max(1, ...modelRows.map(([, count]) => count)));
 
-  async function loadStats() {
+  // Resolve the window that requests should use right now. Relative presets
+  // re-evaluate "now" on every call; custom ranges keep their fixed bounds.
+  function currentWindow() {
+    if (range === 'custom') return customRange;
+    return resolvePreset(range, new Date());
+  }
+
+  function windowParams(q, win) {
+    if (!win) return;
+    q.set('from', win.from.toISOString());
+    q.set('to', win.to.toISOString());
+  }
+
+  async function loadStats(win) {
     statsLoading = true;
     try {
-      stats = await api(`/api/admin/stats?range=${range}`);
+      const q = new URLSearchParams();
+      windowParams(q, win);
+      stats = await api(`/api/admin/stats?${q}`);
     } catch (e) {
       error = e.message;
     } finally {
@@ -96,11 +161,12 @@
     }
   }
 
-  async function loadLogs() {
+  async function loadLogs(win) {
     loading = true;
     error = '';
     try {
       const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+      windowParams(q, win);
       for (const [k, v] of Object.entries(filters)) if (v) q.set(k, v);
       const data = await api(`/api/admin/logs?${q}`);
       logs = data.items || [];
@@ -113,38 +179,91 @@
     }
   }
 
-  function refresh() {
-    return Promise.all([loadStats(), loadLogs()]);
+  async function loadWindow() {
+    const win = currentWindow();
+    if (!win) return;
+    activeWindow = win;
+    await Promise.all([loadStats(win), loadLogs(win)]);
+  }
+
+  async function refresh() {
+    await loadWindow();
+  }
+
+  function toggleCustom() {
+    customOpen = !customOpen;
+    rangeError = '';
+    if (customOpen && (!customFrom || !customTo)) {
+      const base = activeWindow ?? resolvePreset(DEFAULT_RANGE, new Date());
+      customFrom = toLocalInput(base.from);
+      customTo = toLocalInput(base.to);
+    }
+  }
+
+  function applyCustomRange(event) {
+    event?.preventDefault?.();
+    rangeError = '';
+    const from = customFrom ? new Date(customFrom) : null;
+    const to = customTo ? new Date(customTo) : null;
+    if (!from || !to || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+      rangeError = t('logs.range.invalidEmpty');
+      return;
+    }
+    if (to.getTime() < from.getTime()) {
+      rangeError = t('logs.range.invalidOrder');
+      return;
+    }
+    // The picker is precise to the second; include the whole end second.
+    const end = new Date(to.getTime() + 999);
+    const wasCustom = range === 'custom';
+    customRange = { from, to: end };
+    range = 'custom';
+    if (wasCustom) loadWindow();
+  }
+
+  function resetCustomRange() {
+    rangeError = '';
+    customFrom = '';
+    customTo = '';
+    customRange = null;
+    range = DEFAULT_RANGE;
   }
 
   function applyFilters(event) {
     event?.preventDefault?.();
     offset = 0;
-    loadLogs();
+    loadLogs(activeWindow);
   }
 
   function resetFilters() {
     filters = { search: '', api_type: '', model: '', app: '', status: '' };
     offset = 0;
-    loadLogs();
+    loadLogs(activeWindow);
   }
 
   function goPage(next) {
     offset = Math.max(0, Math.min(offset + next * limit, (pages - 1) * limit));
-    loadLogs();
+    loadLogs(activeWindow);
   }
 
   onMount(() => {
-    loadLogs();
     const timer = setInterval(refresh, 15000);
     return () => clearInterval(timer);
   });
 
   $effect(() => {
-
     range;
-    loadStats();
+    loadWindow();
   });
+
+  function formatBucket(v) {
+    if (stats?.series_granularity === 'day') {
+      return new Intl.DateTimeFormat(intlLocale(), { month: '2-digit', day: '2-digit' }).format(
+        new Date(v)
+      );
+    }
+    return formatHourMinute(v);
+  }
 
   const isOk = (code) => code >= 200 && code < 400;
 </script>
@@ -178,19 +297,78 @@
 {/if}
 
 <div class="flex flex-wrap items-center justify-between gap-2">
-  <Tabs.Root bind:value={range} class="w-fit">
-    <Tabs.List>
-      {#each RANGES as item (item.value)}
-        <Tabs.Trigger value={item.value} class="px-2.5">{t(item.labelKey)}</Tabs.Trigger>
-      {/each}
-    </Tabs.List>
-  </Tabs.Root>
+  <div class="flex flex-wrap items-center gap-2">
+    <Tabs.Root bind:value={range} class="w-fit">
+      <Tabs.List>
+        {#each RANGES as item (item.value)}
+          <Tabs.Trigger
+            value={item.value}
+            class="px-2.5"
+            title={item.hintKey ? t(item.hintKey) : undefined}
+          >
+            {t(item.labelKey)}
+          </Tabs.Trigger>
+        {/each}
+      </Tabs.List>
+    </Tabs.Root>
+    <Button
+      variant={range === 'custom' ? 'default' : 'outline'}
+      size="sm"
+      onclick={toggleCustom}
+      aria-expanded={customOpen}
+    >
+      {t('logs.range.custom')}
+    </Button>
+  </div>
   <div class="flex items-center gap-1.5">
     {#each apiRows as [name, count] (name)}
       <StatusBadge tone="info">{name} · {fmtNumber(count)}</StatusBadge>
     {/each}
   </div>
 </div>
+
+{#if customOpen}
+  <Card.Root class="gap-2">
+    <Card.Content class="pt-3">
+      <form class="flex flex-wrap items-end gap-2" onsubmit={applyCustomRange}>
+        <div class="grid gap-1">
+          <label for="logs-range-from" class="text-[11px] text-muted-foreground">
+            {t('logs.range.from')}
+          </label>
+          <Input
+            id="logs-range-from"
+            type="datetime-local"
+            step={1}
+            class="w-[210px] font-mono text-[11px]"
+            bind:value={customFrom}
+          />
+        </div>
+        <div class="grid gap-1">
+          <label for="logs-range-to" class="text-[11px] text-muted-foreground">
+            {t('logs.range.to')}
+          </label>
+          <Input
+            id="logs-range-to"
+            type="datetime-local"
+            step={1}
+            class="w-[210px] font-mono text-[11px]"
+            bind:value={customTo}
+          />
+        </div>
+        <Button type="submit" size="sm" disabled={loading || statsLoading}>
+          {t('logs.range.apply')}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onclick={resetCustomRange}>
+          {t('common.action.reset')}
+        </Button>
+        <span class="text-[11px] text-muted-foreground">{t('logs.range.customHint')}</span>
+      </form>
+      {#if rangeError}
+        <p class="mt-1.5 text-[11px] text-destructive">{rangeError}</p>
+      {/if}
+    </Card.Content>
+  </Card.Root>
+{/if}
 
 <section class="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
   <StatCard
@@ -234,9 +412,19 @@
       <div class="flex items-start justify-between gap-2">
         <div class="space-y-0.5">
           <Card.Title class="text-sm">{t('logs.trend.title')}</Card.Title>
-          <Card.Description class="text-[11px]">{t('logs.trend.description')}</Card.Description>
+          <Card.Description class="text-[11px]">
+            {stats?.series_granularity === 'day'
+              ? t('logs.trend.descriptionDaily')
+              : t('logs.trend.description')}
+            {#if activeWindow}
+              · {t('logs.trend.window', {
+                from: fmtTime(activeWindow.from),
+                to: fmtTime(activeWindow.to)
+              })}
+            {/if}
+          </Card.Description>
         </div>
-        <StatusBadge tone="primary">{t(activeRange.labelKey)}</StatusBadge>
+        <StatusBadge tone="primary">{activeRangeLabel}</StatusBadge>
       </div>
     </Card.Header>
     <Card.Content>
@@ -253,7 +441,7 @@
             props={{
               area: { fillOpacity: 0.3, line: { class: 'stroke-1' }, motion: 'tween' },
               xAxis: {
-                format: (v) => formatHourMinute(v)
+                format: (v) => formatBucket(v)
               }
             }}
           >
