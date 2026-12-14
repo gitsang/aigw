@@ -276,9 +276,25 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+// apiKeyBody is the request body of key create/update. The legacy "app" field
+// is still accepted (and ignored) so older clients do not break, while any
+// other unknown field is rejected.
+type apiKeyBody struct {
+	store.APIKeyInput
+	App string `json:"app"`
+}
+
+func decodeAPIKeyInput(w http.ResponseWriter, r *http.Request) (store.APIKeyInput, bool) {
+	var body apiKeyBody
+	if !decode(w, r, &body) {
+		return store.APIKeyInput{}, false
+	}
+	return body.APIKeyInput, true
+}
+
 func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
-	var in store.APIKeyInput
-	if !decode(w, r, &in) {
+	in, ok := decodeAPIKeyInput(w, r)
+	if !ok {
 		return
 	}
 	if strings.TrimSpace(in.Name) == "" {
@@ -294,8 +310,8 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateKey(w http.ResponseWriter, r *http.Request) {
-	var in store.APIKeyInput
-	if !decode(w, r, &in) {
+	in, ok := decodeAPIKeyInput(w, r)
+	if !ok {
 		return
 	}
 	if strings.TrimSpace(in.Name) == "" {
@@ -337,7 +353,6 @@ func (h *Handler) logs(w http.ResponseWriter, r *http.Request) {
 		Offset:   offset,
 		APIType:  q.Get("api_type"),
 		Model:    q.Get("model"),
-		App:      q.Get("app"),
 		KeyName:  q.Get("api_key_name"),
 		Provider: q.Get("provider"),
 		Status:   status,
