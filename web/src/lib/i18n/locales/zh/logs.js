@@ -41,7 +41,8 @@ export default {
     title: '调用日志',
     totalCount: '共 {count} 条',
     pageInfo: '第 {page} / {pages} 页 · 每页 {limit} 条',
-    searchPlaceholder: '搜索 model / app / key / request id',
+    searchPlaceholder: 'model == "gpt-4o" && status >= 400',
+    searchHint: '基于 CEL 的日志过滤：model、provider、status、latency_ms、cost、time 等字段',
     allApis: '全部 API',
     column: {
       time: '时间',

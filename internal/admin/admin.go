@@ -341,7 +341,9 @@ func (h *Handler) logs(w http.ResponseWriter, r *http.Request) {
 		KeyName:  q.Get("api_key_name"),
 		Provider: q.Get("provider"),
 		Status:   status,
-		Search:   q.Get("search"),
+		// search carries a CEL expression over request_logs fields (see
+		// internal/logfilter); it is translated into SQL by store.ListLogs.
+		Search: q.Get("search"),
 	}
 	if v := q.Get("from"); v != "" {
 		if t, err := time.Parse(time.RFC3339, v); err == nil {

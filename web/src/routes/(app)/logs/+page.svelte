@@ -10,7 +10,6 @@
   import GaugeIcon from '@lucide/svelte/icons/gauge';
   import HashIcon from '@lucide/svelte/icons/hash';
   import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
-  import SearchIcon from '@lucide/svelte/icons/search';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import InboxIcon from '@lucide/svelte/icons/inbox';
 
@@ -29,10 +28,10 @@
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { Progress } from '$lib/components/ui/progress/index.js';
   import { Alert, AlertDescription } from '$lib/components/ui/alert/index.js';
-  import * as InputGroup from '$lib/components/ui/input-group/index.js';
 
   import PageHeader from '$lib/components/app/page-header.svelte';
   import StatCard from '$lib/components/app/stat-card.svelte';
+  import CelEditor from '$lib/components/app/cel-editor.svelte';
   import StatusBadge from '$lib/components/app/status-badge.svelte';
 
   const RANGES = [
@@ -326,13 +325,14 @@
     </div>
 
     <form class="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(200px,1.6fr)_minmax(150px,1fr)_minmax(120px,1fr)_minmax(120px,1fr)_auto_auto]" onsubmit={applyFilters}>
-      <InputGroup.Root>
-        <InputGroup.Addon><SearchIcon /></InputGroup.Addon>
-        <InputGroup.Input
-          placeholder={t('logs.table.searchPlaceholder')}
+      <div title={t('logs.table.searchHint')}>
+        <CelEditor
+          id="logs-search"
+          env="logs"
           bind:value={filters.search}
+          placeholder={t('logs.table.searchPlaceholder')}
         />
-      </InputGroup.Root>
+      </div>
 
       <Select.Root type="single" bind:value={filters.api_type} items={API_TYPE_ITEMS}>
         <Select.Trigger class="w-full">
