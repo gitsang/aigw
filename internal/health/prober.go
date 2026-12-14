@@ -195,13 +195,23 @@ func probeBody(t store.HealthProbeTarget) map[string]any {
 	}
 }
 
+// looksLikeError reports whether a 2xx probe body actually carries an error.
+// OpenAI's Responses API (and Chat Completions) include an "error" field with
+// a null value on success, so the field being present says nothing: only a
+// non-null value is an error. A failed Responses object sets status instead.
 func looksLikeError(raw []byte) bool {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return false
 	}
-	if _, ok := m["error"]; ok {
+	if e, ok := m["error"]; ok && e != nil {
 		return true
+	}
+	if status, ok := m["status"].(string); ok {
+		switch status {
+		case "failed", "invalid", "cancelled":
+			return true
+		}
 	}
 	if success, ok := m["success"].(bool); ok && !success {
 		return true

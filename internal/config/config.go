@@ -87,7 +87,9 @@ func Default() Config {
 		Security: SecurityConfig{EncryptionKey: "aigw-development-key-change-me"},
 		Health:   HealthConfig{Interval: time.Minute, Timeout: 10 * time.Second, Concurrency: 8},
 		Gateway: GatewayConfig{
-			RequestTimeout: 120 * time.Second,
+			// 0 means "no gateway-wide deadline": the provider's timeout_ms is the
+			// only limit on an upstream call.
+			RequestTimeout: 0,
 			MaxBodyBytes:   32 << 20,
 		},
 		ModelsDev: ModelsDevConfig{

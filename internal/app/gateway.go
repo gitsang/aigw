@@ -23,6 +23,13 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	// statusClientClosedRequest is the de-facto nginx code for "the client
+	// closed the connection before we answered". It is recorded in request_logs
+	// instead of a 5xx so a caller hanging up is not counted as an outage.
+	statusClientClosedRequest = 499
+)
+
 type App struct {
 	cfg      config.Config
 	store    *store.Store
@@ -106,7 +113,14 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 			writeGatewayError(w, apiType, http.StatusInternalServerError, "gateway_error", "failed to resolve routing")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), a.cfg.Gateway.RequestTimeout)
+		// The gateway adds no deadline of its own: the provider's timeout_ms is the
+		// single limit on an upstream call. A non-zero request_timeout would cut
+		// long streams before the provider's own budget is spent.
+		ctx := r.Context()
+		cancel := context.CancelFunc(func() {})
+		if a.cfg.Gateway.RequestTimeout > 0 {
+			ctx, cancel = context.WithTimeout(ctx, a.cfg.Gateway.RequestTimeout)
+		}
 		defer cancel()
 
 		state := &attemptState{}
@@ -269,7 +283,13 @@ func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtim
 	resp, err := a.upstream.Do(ctx, runtimeTarget, body)
 	if err != nil {
 		if ctx.Err() != nil {
-			return router.AttemptOutcome{Retryable: false, StatusCode: http.StatusGatewayTimeout, Err: ctx.Err()}
+			// Distinguish a real timeout from the caller hanging up. Mapping
+			// context.Canceled to 504 blamed the gateway/upstream for what was
+			// in fact a closed client connection and sent debugging in circles.
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return router.AttemptOutcome{Retryable: false, StatusCode: http.StatusGatewayTimeout, Err: ctx.Err()}
+			}
+			return router.AttemptOutcome{Retryable: false, StatusCode: statusClientClosedRequest, Err: ctx.Err()}
 		}
 		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
 	}

@@ -37,7 +37,11 @@ func newTransport(proxy func(*http.Request) (*url.URL, error)) *http.Transport {
 	transport.MaxIdleConns = 200
 	transport.MaxIdleConnsPerHost = 50
 	transport.IdleConnTimeout = 90 * time.Second
-	transport.ResponseHeaderTimeout = 120 * time.Second
+	// No response-header timeout: the only limit on an upstream call is the
+	// provider's own timeout_ms, applied as the request context in doOnce.
+	// A fixed value here would cut long first-token waits (reasoning models,
+	// slow proxies) even when the provider is configured to allow them.
+	transport.ResponseHeaderTimeout = 0
 	if proxy != nil {
 		transport.Proxy = proxy
 	}
@@ -156,10 +160,14 @@ func (c *Client) doOnce(ctx context.Context, target store.RuntimeTarget, body []
 		return nil, false, err
 	}
 	timeout := time.Duration(target.TimeoutMS) * time.Millisecond
-	if timeout <= 0 {
-		timeout = 120 * time.Second
+	// The provider's timeout_ms is the single limit on an upstream call. A
+	// provider row always carries a positive value (the store normalizes 0 to
+	// 120000); if it somehow arrives as 0, do not invent a deadline here.
+	reqCtx := ctx
+	cancel := context.CancelFunc(func() {})
+	if timeout > 0 {
+		reqCtx, cancel = context.WithTimeout(ctx, timeout)
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		cancel()

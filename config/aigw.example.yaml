@@ -22,8 +22,11 @@ health:
   concurrency: 8
 
 # Per-request limits; routing rules live on the console's Routing page.
+# request_timeout: 0 disables the gateway-wide deadline, leaving the provider's
+# timeout_ms as the only limit on an upstream call (recommended for SSE and
+# long reasoning models). Set a positive value to cap the whole request.
 gateway:
-  request_timeout: 120s
+  request_timeout: 0s
   max_body_bytes: 33554432
 
 # Price catalog for the console; empty url disables it.
