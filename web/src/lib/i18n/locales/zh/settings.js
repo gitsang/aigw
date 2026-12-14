@@ -14,5 +14,47 @@ export default {
   },
   note: '自动匹配的请求在 ',
   noteKey: ' 中记录为 ',
-  noteTail: '。'
+  noteTail: '。',
+  backup: {
+    title: '备份与恢复',
+    description: '在实例之间迁移整份网关配置。',
+    export: {
+      label: '导出配置',
+      body: '将设置、Provider、Provider 模型、Routing 与 API Key 记录导出为一个 JSON 文件。',
+      action: '导出',
+      busy: '导出中…',
+      success: '已下载备份文件'
+    },
+    import: {
+      label: '从备份恢复',
+      body: '文件中包含的配置段会被整段替换，未包含的配置段保持不变。选择备份 JSON 文件后可先确认内容再恢复。',
+      action: '恢复',
+      busy: '恢复中…',
+      clear: '清除',
+      success:
+        '已恢复 {providers} 个 Provider、{models} 个 Provider 模型、{routings} 条 Routing、{targets} 个 Target 和 {keys} 个 API Key',
+      countProviders: 'Provider',
+      countModels: '模型',
+      countRoutings: 'Routing',
+      countTargets: 'Target',
+      countKeys: 'API Key',
+      countSettings: '模型自动匹配',
+      settingsOn: '已开启',
+      settingsOff: '已关闭',
+      exportedAt: '导出时间',
+      parseError: '该文件不是合法的 JSON。',
+      formatError: '该文件不是 aigw 备份（需要 "format": "aigw.backup"）。',
+      versionError: '不支持的备份版本 {version}，当前版本仅支持版本 1。'
+    },
+    warning:
+      '备份文件中保存的是用本机密钥加密后的 Provider 密文与 API Key 哈希，不含任何明文。恢复要求目标实例使用与导出实例相同的 security.encryption_key（AIGW_ENCRYPTION_KEY）。恢复会覆盖现有配置，但不会改动请求日志。',
+    confirm: {
+      title: '确认恢复该备份？',
+      description:
+        '即将覆盖现有配置：{providers} 个 Provider、{models} 个 Provider 模型、{routings} 条 Routing、{targets} 个 Target 和 {keys} 个 API Key 会替换现有数据（文件中缺失的配置段会保留）。请求日志不受影响，此操作不可撤销。',
+      descriptionFallback:
+        '即将覆盖现有配置。文件中缺失的配置段会保留，请求日志不受影响，此操作不可撤销。',
+      confirmText: '恢复'
+    }
+  }
 };

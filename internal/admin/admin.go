@@ -63,6 +63,10 @@ func (h *Handler) Routes(r chi.Router) {
 				r.Delete("/", h.deleteRouting)
 			})
 		})
+		r.Route("/backup", func(r chi.Router) {
+			r.Get("/", h.exportBackup)
+			r.Post("/", h.importBackup)
+		})
 		r.Route("/keys", func(r chi.Router) {
 			r.Get("/", h.listKeys)
 			r.Post("/", h.createKey)
@@ -406,6 +410,45 @@ func (h *Handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, settings)
+}
+
+// backupBodyLimit is larger than decode's 2 MB: a backup carries every
+// provider, model, routing and target in one document.
+const backupBodyLimit = 32 << 20
+
+func (h *Handler) exportBackup(w http.ResponseWriter, r *http.Request) {
+	doc, err := h.store.ExportBackup(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	body, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	filename := "aigw-backup-" + time.Now().UTC().Format("20060102T150405Z") + ".json"
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(body, '\n'))
+}
+
+func (h *Handler) importBackup(w http.ResponseWriter, r *http.Request) {
+	var doc store.Backup
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, backupBodyLimit))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&doc); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid backup JSON body: "+err.Error())
+		return
+	}
+	result, err := h.store.ImportBackup(r.Context(), doc)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) listProviderModels(w http.ResponseWriter, r *http.Request) {

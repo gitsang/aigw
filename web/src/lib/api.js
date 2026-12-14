@@ -25,12 +25,10 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-export async function api(path, options = {}) {
+async function request(path, options = {}, json = true) {
   const token = getToken();
-  const headers = {
-    'Content-Type': 'application/json',
-    ...(options.headers || {})
-  };
+  const headers = { ...(options.headers || {}) };
+  if (json) headers['Content-Type'] = headers['Content-Type'] || 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   if (res.status === 401) {
@@ -40,6 +38,22 @@ export async function api(path, options = {}) {
     }
     throw new Error(t('app.error.unauthorized'));
   }
+  if (!res.ok) {
+    const text = await res.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = text;
+    }
+    const message = data?.error?.message || data?.error || data?.message || `HTTP ${res.status}`;
+    throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
+  }
+  return res;
+}
+
+export async function api(path, options = {}) {
+  const res = await request(path, options);
   if (res.status === 204) return null;
   const text = await res.text();
   let data = null;
@@ -48,9 +62,11 @@ export async function api(path, options = {}) {
   } catch {
     data = text;
   }
-  if (!res.ok) {
-    const message = data?.error?.message || data?.error || data?.message || `HTTP ${res.status}`;
-    throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
-  }
   return data;
+}
+
+// apiDownload behaves like api() but returns the raw Response, for endpoints
+// that stream a file instead of JSON (e.g. the configuration backup).
+export function apiDownload(path, options = {}) {
+  return request(path, options, false);
 }

@@ -72,6 +72,12 @@ SvelteKit management console.
     stream flag, attempt count, fallback used, error, client IP.
   - Dashboard: request counts, success rate, avg/P95 latency, token totals, cost,
     model distribution, per-hour request series, app breakdown.
+- **Configuration backup & restore** — the Settings page exports the whole
+  configuration (settings, providers, provider models, routings and API key
+  records) as one JSON file and restores it back. Provider secrets are exported
+  **as stored, i.e. encrypted** — never decrypted — and client API keys as their
+  hashes, so a backup file leaks no plaintext. Restoring requires the same
+  `security.encryption_key` as the exporting instance.
 - **SvelteKit management console**, built on
   [shadcn-svelte](https://www.shadcn-svelte.com) (Tailwind CSS v4) with pages for:
   - Models (provider model catalog, read-only)
@@ -79,7 +85,7 @@ SvelteKit management console.
   - Routing
   - API Keys
   - Logs & statistics
-  - Settings (auto model matching)
+  - Settings (auto model matching, backup & restore)
   - Light/dark theme, responsive sidebar, toasts and accessible dialogs out of the box.
   - English and Chinese UI with a language switcher; English is the default
     (see [Console languages](#console-languages)).
@@ -450,6 +456,8 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | GET    | `/api/admin/models`                                       | list provider models                           |
 | GET    | `/api/admin/settings`                                     | read gateway settings                          |
 | PUT    | `/api/admin/settings`                                     | update gateway settings (auto model match)     |
+| GET    | `/api/admin/backup`                                       | export the whole configuration as JSON         |
+| POST   | `/api/admin/backup`                                       | restore configuration from a backup document   |
 | GET    | `/api/admin/providers`                                    | list providers                                 |
 | POST   | `/api/admin/providers`                                    | create provider                                |
 | PUT    | `/api/admin/providers/{id}`                               | update provider                                |
@@ -501,6 +509,11 @@ removed; use `/api/admin/routings`.
 - Provider API keys are encrypted at rest; client API keys are stored as hashes.
 - If `security.encryption_key` changes, existing provider secrets can no longer be
   decrypted and must be re-entered.
+- A backup file is **not** an exception: it carries provider secrets as the same
+  ciphertext and client keys as hashes, so it is only as sensitive as the
+  database, and restoring it on an instance with a different
+  `security.encryption_key` is rejected. Request logs and health snapshots are
+  not part of a backup.
 - The gateway authenticates callers with `Authorization: Bearer ...`,
   `x-api-key: ...` or `x-goog-api-key: ...`.
 
