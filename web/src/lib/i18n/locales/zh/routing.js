@@ -27,15 +27,9 @@ export default {
   column: {
     role: '角色',
     providerUpstream: 'Provider / Upstream',
-    weight: '权重',
-    health: '健康'
-  },
-  health: {
-    healthy: '健康',
-    unhealthy: '不健康'
+    weight: '权重'
   },
   target: {
-    fallbackOnly: '仅兜底',
     role: '角色',
     provider: 'Provider',
     model: 'Model',

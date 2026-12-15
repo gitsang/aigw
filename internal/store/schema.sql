@@ -24,6 +24,10 @@ ALTER TABLE providers DROP CONSTRAINT IF EXISTS providers_auth_type_check;
 ALTER TABLE providers ADD CONSTRAINT providers_auth_type_check
     CHECK (auth_type IN ('bearer', 'x-api-key', 'x-goog-api-key', 'none'));
 
+-- Upstream health probing was removed: routing no longer sends background
+-- probe requests, so the probe snapshot table is gone.
+DROP TABLE IF EXISTS target_health;
+
 -- --------------------------------------- legacy "virtual model" → "routing"
 -- Virtual models became routing rules: a CEL expression over {provider, model,
 -- api_schema} selects the targets, matching by public model name is gone, and
@@ -196,15 +200,6 @@ CREATE TABLE IF NOT EXISTS routing_targets (
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS target_health (
-    target_id UUID PRIMARY KEY REFERENCES routing_targets(id) ON DELETE CASCADE,
-    healthy BOOLEAN NOT NULL DEFAULT TRUE,
-    checked_at TIMESTAMPTZ,
-    latency_ms INTEGER NOT NULL DEFAULT 0,
-    status_code INTEGER NOT NULL DEFAULT 0,
-    error TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS api_keys (

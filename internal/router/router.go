@@ -12,7 +12,7 @@ import (
 	"github.com/gitsang/aigw/internal/store"
 )
 
-var ErrNoHealthyRoute = errors.New("no healthy route available for model")
+var ErrNoRoute = errors.New("no route available for model")
 
 type AttemptOutcome struct {
 	Success    bool
@@ -53,17 +53,11 @@ func BuildRoutes(routing store.Routing) (lb, fallback []store.RoutingTarget) {
 		if !t.Enabled {
 			continue
 		}
-		healthy := true
-		if t.Health != nil {
-			healthy = t.Health.Healthy
-		}
 		if t.Role == store.RoleFallback {
 			fallback = append(fallback, t)
 			continue
 		}
-		if healthy {
-			lb = append(lb, t)
-		}
+		lb = append(lb, t)
 	}
 	sort.SliceStable(fallback, func(i, j int) bool {
 		if fallback[i].Priority == fallback[j].Priority {
@@ -106,7 +100,7 @@ func (r *Runner) Execute(ctx context.Context, routing store.Routing, exec Execut
 	lb, fallback := BuildRoutes(routing)
 	res := ExecutionResult{StatusCode: 502}
 	if len(lb) == 0 && len(fallback) == 0 {
-		res.Err = ErrNoHealthyRoute
+		res.Err = ErrNoRoute
 		return res
 	}
 	order := r.WeightedOrder(lb)

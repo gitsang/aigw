@@ -2,7 +2,7 @@
 
 AI Gateway — one unified API entrypoint for LLM traffic, with translation between
 OpenAI-compatible, Anthropic-compatible and Google Gemini APIs, CEL-based request
-routing, weighted load balancing, health checks, provider-level retries, and a
+routing, weighted load balancing, provider-level retries, and a
 SvelteKit management console.
 
 ## Features
@@ -34,11 +34,12 @@ SvelteKit management console.
     order); the first match wins and its targets serve the request. Priority
     defaults to `len(rules)`, so longer, more specific rules naturally win and
     an empty catch-all (0) matches last; it can also be set explicitly.
-  - Two target roles only: weighted **LB** across healthy targets (smooth
+  - Two target roles only: weighted **LB** across enabled targets (smooth
     exponential-race weighted shuffle) and ordered **fallback** targets used
-    when the LB targets are unhealthy/failing. One pass, no routing-level
+    when the LB targets are failing. One pass, no routing-level
     retry — retries are configured per provider (`exponential` or `linear`
-    backoff).
+    backoff). Targets are never probed in the background: health is decided per
+    request by whether the upstream actually answers.
 - **Model catalog** — one flat page listing the provider models the gateway can
   serve, exposed as `{providerId}/{modelId}` (provider slug, falling back to the
   provider name) with `{providerName}/{modelName}` as display name.
@@ -52,13 +53,6 @@ SvelteKit management console.
     `yllm/deepseek/deepseek-flash` when only `yllm` is configured.
   - The matched model keeps its provider-level protocol, path, retry and proxy
     settings; the request log records `auto-match` in `routing_name`.
-- **Health checks**
-  - Background prober runs every minute (`health.interval`), probe timeout and
-    concurrency are configurable.
-  - Unhealthy targets are removed from LB immediately; fallback remains available.
-  - Health probe sends a minimal `max_tokens: 1` request to the upstream and checks
-    for a 2xx response without an `error` payload. Per-target health, last check
-    time, latency, status code and error are stored and displayed in the UI.
 - **Multi API key management**
   - Create/list/update/delete client API keys from the UI.
   - Only a SHA-256 hash is stored; the plaintext key is shown exactly once.
@@ -100,7 +94,6 @@ internal/
   app/                gateway request pipeline, retries, logging
   config/             YAML + env config
   crypto/             AES-256-GCM secret encryption
-  health/             periodic upstream health prober
   router/             weighted LB and ordered fallback execution
   rules/              CEL compilation/evaluation of routing rules
   lsp/                WebSocket ⇄ stdio bridge to the cells CEL language server
@@ -118,7 +111,7 @@ Request flow:
 client → API key auth → protocol parse (IR)
        → split model into provider / model-id (first "/")
        → CEL routing rules match (first match wins) → else auto model match
-       → weighted healthy LB, then ordered fallbacks (one pass)
+       → weighted LB, then ordered fallbacks (one pass)
        → protocol resolution (inbound first, else fixed fallback order)
        → upstream call with provider-level retry
        → response or SSE translation → client
@@ -212,7 +205,6 @@ value can also be set with environment variables such as:
 | `AIGW_ADMIN_TOKEN`     | admin console/API token                            |
 | `AIGW_DATABASE_URL`    | PostgreSQL URL                                     |
 | `AIGW_ENCRYPTION_KEY`  | AES key material for provider secrets              |
-| `AIGW_HEALTH_INTERVAL` | health check interval, e.g. `1m`                   |
 | `AIGW_REQUEST_TIMEOUT` | per-request timeout                                |
 | `AIGW_MODELSDEV_URL`   | models.dev catalog URL (empty disables price sync) |
 | `AIGW_LSP_CEL_BINARY`  | path to the `cells` CEL language server binary     |
@@ -314,8 +306,6 @@ Resolution rules for an inbound request:
   needed.
 - Targets carry neither a protocol nor an endpoint field: both are resolved from
   the model/provider `api_schema`.
-- Health probes use the same resolved protocol/endpoint (an empty inbound
-  protocol resolves to the first supported protocol in the order above).
 
 Example: two targets whose upstreams support `chat.completions + responses`
 (provider1) and `responses + messages` (provider2).
@@ -366,13 +356,12 @@ fallback maps to one routing rule:
 
 Behavior:
 
-- Each request tries the healthy LB targets in weighted random order, then the
+- Each request tries the LB targets in weighted random order, then the
   fallback targets in priority order — a single pass. When a target fails, the
   next one is tried immediately.
 - Retries (count, exponential/linear backoff) are configured **per provider**
   and apply inside each upstream call.
-- When both LB targets fail health checks they are skipped entirely and every
-  request goes directly to the fallback.
+- When the LB targets all fail, every request goes directly to the fallback.
 
 More rule examples:
 
@@ -520,8 +509,7 @@ removed; use `/api/admin/routings`.
 - A backup file is **not** an exception: it carries provider secrets as the same
   ciphertext and client keys as hashes, so it is only as sensitive as the
   database, and restoring it on an instance with a different
-  `security.encryption_key` is rejected. Request logs and health snapshots are
-  not part of a backup.
+  `security.encryption_key` is rejected. Request logs are not part of a backup.
 - The gateway authenticates callers with `Authorization: Bearer ...`,
   `x-api-key: ...` or `x-goog-api-key: ...`.
 

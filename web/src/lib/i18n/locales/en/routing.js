@@ -28,15 +28,9 @@ export default {
   column: {
     role: 'Role',
     providerUpstream: 'Provider / Upstream',
-    weight: 'Weight',
-    health: 'Health'
-  },
-  health: {
-    healthy: 'Healthy',
-    unhealthy: 'Unhealthy'
+    weight: 'Weight'
   },
   target: {
-    fallbackOnly: 'Fallback only',
     role: 'Role',
     provider: 'Provider',
     model: 'Model',

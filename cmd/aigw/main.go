@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"flag"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/gitsang/aigw/internal/config"
 	"github.com/gitsang/aigw/internal/crypto"
-	"github.com/gitsang/aigw/internal/health"
 	"github.com/gitsang/aigw/internal/server"
 	"github.com/gitsang/aigw/internal/store"
 )
@@ -53,10 +51,6 @@ func main() {
 		}
 		log.Info("database schema is up to date")
 	}
-
-	prober := health.New(st, cfg.Health.Interval, cfg.Health.Timeout, cfg.Health.Concurrency,
-		func(format string, args ...any) { log.Info("health", "message", fmt.Sprintf(format, args...)) })
-	go prober.Run(ctx)
 
 	srv := server.New(cfg, st, log)
 	if err := srv.ListenAndServe(ctx); err != nil {

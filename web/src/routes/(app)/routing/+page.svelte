@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { api, fmtLatency, fmtTime } from '$lib/api';
+  import { api } from '$lib/api';
   import { t } from '$lib/i18n/index.svelte.js';
   import { toast } from 'svelte-sonner';
 
@@ -435,18 +435,17 @@
 
         <Card.Content>
           <div class="overflow-x-auto">
-            <div class="min-w-[560px] overflow-hidden rounded-lg border">
+            <div class="min-w-[380px] overflow-hidden rounded-lg border">
               <div
-                class="grid grid-cols-[70px_minmax(200px,1.6fr)_60px_minmax(160px,1fr)] gap-2 bg-muted/50 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
+                class="grid grid-cols-[70px_minmax(200px,1.6fr)_60px] gap-2 bg-muted/50 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
               >
                 <span>{t('routing.column.role')}</span>
                 <span>{t('routing.column.providerUpstream')}</span>
                 <span class="text-right">{t('routing.column.weight')}</span>
-                <span>{t('routing.column.health')}</span>
               </div>
               {#each routing.targets as target, index (target.id ?? index)}
                 <div
-                  class="grid grid-cols-[70px_minmax(200px,1.6fr)_60px_minmax(160px,1fr)] items-center gap-2 border-t px-2.5 py-1.5 text-[11px]"
+                  class="grid grid-cols-[70px_minmax(200px,1.6fr)_60px] items-center gap-2 border-t px-2.5 py-1.5 text-[11px]"
                   class:opacity-60={!target.enabled}
                 >
                   <div>
@@ -462,28 +461,6 @@
                   </div>
                   <div class="text-right font-mono tabular-nums">
                     {target.role === 'fallback' ? '—' : target.weight}
-                  </div>
-                  <div class="min-w-0 space-y-0.5">
-                    {#if target.role === 'fallback'}
-                      <StatusBadge tone="neutral">{t('routing.target.fallbackOnly')}</StatusBadge>
-                    {:else if target.health?.healthy}
-                      <StatusBadge tone="success" dot>{t('routing.health.healthy')}</StatusBadge>
-                    {:else}
-                      <StatusBadge tone="danger" dot>{t('routing.health.unhealthy')}</StatusBadge>
-                    {/if}
-                    {#if target.health?.checked_at}
-                      <div class="truncate text-[10px] text-muted-foreground">
-                        {fmtLatency(target.health.latency_ms)} · {fmtTime(target.health.checked_at)}
-                      </div>
-                    {/if}
-                    {#if target.health && !target.health.healthy && target.health.error}
-                      <div
-                        class="truncate text-[10px] text-destructive"
-                        title={target.health.error}
-                      >
-                        {target.health.error}
-                      </div>
-                    {/if}
                   </div>
                 </div>
               {/each}

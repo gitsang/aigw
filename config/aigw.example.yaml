@@ -16,11 +16,6 @@ security:
   # Encrypts upstream API keys at rest; change in production.
   encryption_key: "change-this-to-a-long-random-secret"
 
-health:
-  interval: 1m
-  timeout: 10s
-  concurrency: 8
-
 # Per-request limits; routing rules live on the console's Routing page.
 # request_timeout: 0 disables the gateway-wide deadline, leaving the provider's
 # timeout_ms as the only limit on an upstream call (recommended for SSE and

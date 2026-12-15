@@ -98,15 +98,6 @@ type RoutingTarget struct {
 	Weight          int           `json:"weight"`
 	Priority        int           `json:"priority"`
 	Enabled         bool          `json:"enabled"`
-	Health          *TargetHealth `json:"health,omitempty"`
-}
-
-type TargetHealth struct {
-	Healthy    bool       `json:"healthy"`
-	CheckedAt  *time.Time `json:"checked_at"`
-	LatencyMS  int        `json:"latency_ms"`
-	StatusCode int        `json:"status_code"`
-	Error      string     `json:"error"`
 }
 
 type Routing struct {

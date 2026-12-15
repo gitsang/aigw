@@ -178,7 +178,7 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 			if status < 400 || status > 599 {
 				if errors.Is(result.Err, context.DeadlineExceeded) {
 					status = http.StatusGatewayTimeout
-				} else if errors.Is(result.Err, router.ErrNoHealthyRoute) {
+				} else if errors.Is(result.Err, router.ErrNoRoute) {
 					status = http.StatusServiceUnavailable
 				} else {
 					status = http.StatusBadGateway

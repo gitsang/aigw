@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -15,7 +14,6 @@ type Config struct {
 	Server    ServerConfig    `yaml:"server"`
 	Database  DatabaseConfig  `yaml:"database"`
 	Security  SecurityConfig  `yaml:"security"`
-	Health    HealthConfig    `yaml:"health"`
 	Gateway   GatewayConfig   `yaml:"gateway"`
 	ModelsDev ModelsDevConfig `yaml:"modelsdev"`
 	Web       WebConfig       `yaml:"web"`
@@ -42,12 +40,6 @@ type DatabaseConfig struct {
 
 type SecurityConfig struct {
 	EncryptionKey string `yaml:"encryption_key"`
-}
-
-type HealthConfig struct {
-	Interval    time.Duration `yaml:"interval"`
-	Timeout     time.Duration `yaml:"timeout"`
-	Concurrency int           `yaml:"concurrency"`
 }
 
 type GatewayConfig struct {
@@ -85,7 +77,6 @@ func Default() Config {
 			Migrate:  true,
 		},
 		Security: SecurityConfig{EncryptionKey: "aigw-development-key-change-me"},
-		Health:   HealthConfig{Interval: time.Minute, Timeout: 10 * time.Second, Concurrency: 8},
 		Gateway: GatewayConfig{
 			// 0 means "no gateway-wide deadline": the provider's timeout_ms is the
 			// only limit on an upstream call.
@@ -135,15 +126,6 @@ func Load(path string) (Config, error) {
 	if cfg.Database.URL == "" {
 		return cfg, errors.New("database.url must not be empty")
 	}
-	if cfg.Health.Interval <= 0 {
-		return cfg, errors.New("health.interval must be positive")
-	}
-	if cfg.Health.Timeout <= 0 {
-		cfg.Health.Timeout = 10 * time.Second
-	}
-	if cfg.Health.Concurrency <= 0 {
-		cfg.Health.Concurrency = 8
-	}
 	if cfg.Gateway.MaxBodyBytes <= 0 {
 		cfg.Gateway.MaxBodyBytes = 32 << 20
 	}
@@ -166,21 +148,11 @@ func applyEnv(cfg *Config) {
 			}
 		}
 	}
-	setInt := func(key string, dst *int) {
-		if v, ok := os.LookupEnv(key); ok {
-			if n, err := strconv.Atoi(v); err == nil {
-				*dst = n
-			}
-		}
-	}
 	setString("AIGW_SERVER_ADDRESS", &cfg.Server.Address)
 	setString("AIGW_ADMIN_TOKEN", &cfg.Server.AdminToken)
 	setString("AIGW_DATABASE_URL", &cfg.Database.URL)
 	setString("AIGW_ENCRYPTION_KEY", &cfg.Security.EncryptionKey)
 	setString("AIGW_WEB_DIR", &cfg.Web.Dir)
-	setDuration("AIGW_HEALTH_INTERVAL", &cfg.Health.Interval)
-	setDuration("AIGW_HEALTH_TIMEOUT", &cfg.Health.Timeout)
-	setInt("AIGW_HEALTH_CONCURRENCY", &cfg.Health.Concurrency)
 	setDuration("AIGW_REQUEST_TIMEOUT", &cfg.Gateway.RequestTimeout)
 	setString("AIGW_MODELSDEV_URL", &cfg.ModelsDev.URL)
 	setString("AIGW_LSP_CEL_BINARY", &cfg.LSP.CELBinary)

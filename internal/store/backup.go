@@ -5,7 +5,7 @@ package store
 // A backup never contains plaintext secrets: provider credentials are exported
 // exactly as they are stored, i.e. AES-GCM ciphertext under the server's
 // security.encryption_key, and API keys are exported as their SHA-256 hash.
-// Runtime data (target_health, request_logs) and last_used_at are not exported.
+// Runtime data (request_logs) and last_used_at are not exported.
 
 import (
 	"context"
@@ -386,8 +386,8 @@ func (s *Store) ImportBackup(ctx context.Context, doc Backup) (BackupResult, err
 	}
 	defer tx.Rollback(ctx)
 
-	// Delete in FK-safe order: routings cascade into routing_targets (and
-	// target_health); provider_models and providers are then unreferenced.
+	// Delete in FK-safe order: routings cascade into routing_targets;
+	// provider_models and providers are then unreferenced.
 	if doc.Routings != nil {
 		if _, err := tx.Exec(ctx, `DELETE FROM routings`); err != nil {
 			return result, mapBackupDeleteErr(err, "routings")

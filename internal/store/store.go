@@ -84,20 +84,6 @@ func (r RetryPolicy) Delay(retry int) time.Duration {
 	}
 }
 
-type HealthProbeTarget struct {
-	TargetID      string
-	ProviderID    string
-	ProviderName  string
-	BaseURL       string
-	AuthType      string
-	APIKey        string
-	Headers       map[string]string
-	Proxy         ProxySettings
-	UpstreamModel string
-	APIType       string
-	Endpoint      string
-}
-
 type RuntimeTarget struct {
 	TargetID      string
 	RoutingID     string
@@ -490,13 +476,10 @@ func (s *Store) loadTargets(ctx context.Context, routingID string) ([]RoutingTar
 	rows, err := s.pool.Query(ctx, `
 SELECT t.id, t.routing_id, t.role, t.provider_id, p.name, p.base_url,
        COALESCE(t.provider_model_id::text,''), COALESCE(pm.model_id,''), t.upstream_model,
-       t.weight, t.priority, t.enabled,
-       COALESCE(h.healthy, TRUE), h.checked_at, COALESCE(h.latency_ms,0),
-       COALESCE(h.status_code,0), COALESCE(h.error,'')
+       t.weight, t.priority, t.enabled
 FROM routing_targets t
 JOIN providers p ON p.id=t.provider_id
 LEFT JOIN provider_models pm ON pm.id=t.provider_model_id
-LEFT JOIN target_health h ON h.target_id=t.id
 WHERE t.routing_id=$1
 ORDER BY t.created_at ASC`, routingID)
 	if err != nil {
@@ -516,15 +499,12 @@ ORDER BY t.created_at ASC`, routingID)
 
 func scanTarget(row rowScanner) (RoutingTarget, error) {
 	var t RoutingTarget
-	h := TargetHealth{}
 	err := row.Scan(&t.ID, &t.RoutingID, &t.Role, &t.ProviderID, &t.ProviderName, &t.ProviderBaseURL,
 		&t.ProviderModelID, &t.UpstreamModel, &t.UpstreamModel,
-		&t.Weight, &t.Priority, &t.Enabled,
-		&h.Healthy, &h.CheckedAt, &h.LatencyMS, &h.StatusCode, &h.Error)
+		&t.Weight, &t.Priority, &t.Enabled)
 	if err != nil {
 		return t, err
 	}
-	t.Health = &h
 	return t, nil
 }
 
@@ -663,66 +643,6 @@ func (s *Store) DeleteRouting(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	return nil
-}
-
-func (s *Store) ListHealthProbeTargets(ctx context.Context) ([]HealthProbeTarget, error) {
-	rows, err := s.pool.Query(ctx, `
-SELECT t.id, p.id, p.name, p.base_url, p.auth_type, p.api_key_ciphertext, p.headers,
-       t.upstream_model,
-       p.api_schema,
-       COALESCE(pm.model_id,''), COALESCE(pm.api_schema,'{}'::jsonb),
-       p.proxy_type, p.proxy_url, p.proxy_username, p.proxy_password_ciphertext
-FROM routing_targets t
-JOIN providers p ON p.id=t.provider_id
-LEFT JOIN provider_models pm ON pm.id=t.provider_model_id
-WHERE t.enabled=TRUE AND p.enabled=TRUE AND (t.provider_model_id IS NULL OR pm.enabled=TRUE)`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := make([]HealthProbeTarget, 0)
-	for rows.Next() {
-		var t HealthProbeTarget
-		var ct string
-		var headers []byte
-		var providerSchemaRaw []byte
-		var modelID string
-		var modelSchemaRaw []byte
-		var proxyCT string
-		if err := rows.Scan(&t.TargetID, &t.ProviderID, &t.ProviderName, &t.BaseURL, &t.AuthType,
-			&ct, &headers,
-			&t.UpstreamModel, &providerSchemaRaw,
-			&modelID, &modelSchemaRaw,
-			&t.Proxy.Type, &t.Proxy.URL, &t.Proxy.Username, &proxyCT); err != nil {
-			return nil, err
-		}
-		if ct != "" {
-			t.APIKey, _ = s.cipher.Decrypt(ct)
-		}
-		if proxyCT != "" {
-			t.Proxy.Password, _ = s.cipher.Decrypt(proxyCT)
-		}
-		t.Headers = decodeHeaders(headers)
-		if modelID != "" {
-			t.UpstreamModel = modelID
-		}
-		schema := ResolveAPISchema(decodeAPISchema(modelSchemaRaw), decodeAPISchema(providerSchemaRaw))
-		t.APIType = ChooseUpstreamAPIType(schema, "")
-		t.Endpoint = schema[t.APIType].Endpoint
-		out = append(out, t)
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) UpdateTargetHealth(ctx context.Context, targetID string, healthy bool, latencyMS, statusCode int, errText string) error {
-	_, err := s.pool.Exec(ctx, `
-INSERT INTO target_health (target_id, healthy, checked_at, latency_ms, status_code, error)
-VALUES ($1,$2,now(),$3,$4,$5)
-ON CONFLICT (target_id) DO UPDATE SET healthy=EXCLUDED.healthy,
-checked_at=EXCLUDED.checked_at, latency_ms=EXCLUDED.latency_ms,
-status_code=EXCLUDED.status_code, error=EXCLUDED.error`,
-		targetID, healthy, latencyMS, statusCode, errText)
-	return err
 }
 
 const apiKeySelect = `SELECT id, name, key_prefix, allowed_models, enabled,
