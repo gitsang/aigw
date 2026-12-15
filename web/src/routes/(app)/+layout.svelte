@@ -5,6 +5,7 @@
 
   import { getToken } from '$lib/api';
   import { navItemFor } from '$lib/nav.js';
+  import { settingsItemFor } from '$lib/settings-nav.js';
   import { t } from '$lib/i18n/index.svelte.js';
   import * as Sidebar from '$lib/components/ui/sidebar/index.js';
   import * as Breadcrumb from '$lib/components/ui/breadcrumb/index.js';
@@ -25,6 +26,9 @@
 
   const navItem = $derived(navItemFor(page.url.pathname));
   const current = $derived(navItem ? t(navItem.labelKey) : t('nav.console'));
+  const settingsItem = $derived(
+    navItem?.href === '/settings' ? settingsItemFor(page.url.pathname) : null
+  );
 </script>
 
 {#if ready}
@@ -42,9 +46,21 @@
               <Breadcrumb.Link href="/logs">{t('nav.console')}</Breadcrumb.Link>
             </Breadcrumb.Item>
             <Breadcrumb.Separator class="hidden sm:block" />
-            <Breadcrumb.Item>
-              <Breadcrumb.Page class="font-medium text-foreground">{current}</Breadcrumb.Page>
-            </Breadcrumb.Item>
+            {#if settingsItem}
+              <Breadcrumb.Item class="hidden sm:block">
+                <Breadcrumb.Link href="/settings">{t('nav.settings')}</Breadcrumb.Link>
+              </Breadcrumb.Item>
+              <Breadcrumb.Separator class="hidden sm:block" />
+              <Breadcrumb.Item>
+                <Breadcrumb.Page class="font-medium text-foreground">
+                  {t(settingsItem.labelKey)}
+                </Breadcrumb.Page>
+              </Breadcrumb.Item>
+            {:else}
+              <Breadcrumb.Item>
+                <Breadcrumb.Page class="font-medium text-foreground">{current}</Breadcrumb.Page>
+              </Breadcrumb.Item>
+            {/if}
           </Breadcrumb.List>
         </Breadcrumb.Root>
         <div class="ml-auto flex items-center gap-1">

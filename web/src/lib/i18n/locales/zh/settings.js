@@ -15,6 +15,11 @@ export default {
   note: '自动匹配的请求在 ',
   noteKey: ' 中记录为 ',
   noteTail: '。',
+  nav: {
+    routing: '模型匹配',
+    backup: '备份与恢复',
+    migration: '数据迁移'
+  },
   backup: {
     title: '备份与恢复',
     description: '在实例之间迁移整份网关配置。',
@@ -55,6 +60,43 @@ export default {
       descriptionFallback:
         '即将覆盖现有配置。文件中缺失的配置段会保留，请求日志不受影响，此操作不可撤销。',
       confirmText: '恢复'
+    }
+  },
+  migration: {
+    pageTitle: '数据迁移 · aigw',
+    heading: '数据迁移',
+    description: '网关实例执行过的幂等数据迁移记录。',
+    version: {
+      app: '应用版本',
+      schema: 'Schema 版本',
+      migratedAt: '最近迁移时间',
+      floor: '最低版本'
+    },
+    columns: {
+      taskId: '任务 ID',
+      status: '状态',
+      version: '完成版本',
+      completedAt: '完成时间',
+      action: '操作'
+    },
+    status: {
+      pending: '待运行',
+      running: '运行中',
+      success: '已完成',
+      failed: '失败'
+    },
+    empty: {
+      title: '暂无迁移记录',
+      description: '网关执行过 Schema 迁移任务后，记录会显示在这里。'
+    },
+    delete: {
+      action: '删除记录',
+      aria: '删除迁移记录',
+      title: '确认删除该迁移记录？',
+      description: '将删除任务 {id} 的迁移记录。后续启动可能会再次执行该迁移，此操作不可撤销。',
+      confirmText: '删除',
+      success: '已删除迁移记录 {id}',
+      busy: '删除中…'
     }
   }
 };

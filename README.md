@@ -46,7 +46,7 @@ SvelteKit management console.
   - Model ids are joined verbatim: a provider model literally named
     `deepseek/deepseek-flash` under provider `yllm` is exposed as
     `yllm/deepseek/deepseek-flash`.
-- **Auto model matching** (opt-in, Settings page)
+- **Auto model matching** (opt-in, Settings → Routing)
   - When no routing rule matches, the gateway can fall back to the first
     provider model whose public id _contains_ the requested name. A request
     for `deepseek/deepseek-flash` therefore resolves to
@@ -66,7 +66,7 @@ SvelteKit management console.
     stream flag, attempt count, fallback used, error, client IP.
   - Dashboard: request counts, success rate, avg/P95 latency, token totals, cost,
     model distribution and per-hour request series.
-- **Configuration backup & restore** — the Settings page exports the whole
+- **Configuration backup & restore** — Settings → Backup & Restore exports the whole
   configuration (settings, providers, provider models, routings and API key
   records) as one JSON file and restores it back. Provider secrets are exported
   **as stored, i.e. encrypted** — never decrypted — and client API keys as their
@@ -79,7 +79,8 @@ SvelteKit management console.
   - Routing
   - API Keys
   - Logs & statistics
-  - Settings (auto model matching, backup & restore)
+  - Settings, split into three sub-pages with a sidebar: Routing (auto model
+    matching), Backup & Restore, and Migration (schema migration task history)
   - Light/dark theme, responsive sidebar, toasts and accessible dialogs out of the box.
   - English and Chinese UI with a language switcher; English is the default
     (see [Console languages](#console-languages)).
@@ -453,6 +454,9 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | GET    | `/api/admin/models`                                       | list provider models                           |
 | GET    | `/api/admin/settings`                                     | read gateway settings                          |
 | PUT    | `/api/admin/settings`                                     | update gateway settings (auto model match)     |
+| GET    | `/api/admin/migrations`                                   | migration task records in execution order      |
+| GET    | `/api/admin/migrations/version`                           | app build version, stored schema version, floor |
+| DELETE | `/api/admin/migrations/{task_id}`                         | delete a task record so it re-runs on restart  |
 | GET    | `/api/admin/backup`                                       | export the whole configuration as JSON         |
 | POST   | `/api/admin/backup`                                       | restore configuration from a backup document   |
 | GET    | `/api/admin/providers`                                    | list providers                                 |
@@ -478,6 +482,38 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | GET    | `/api/admin/stats?range=24h`                              | aggregated statistics                          |
 | GET    | `/healthz`                                                | liveness                                       |
 | GET    | `/readyz`                                                 | readiness (checks PostgreSQL)                  |
+
+## Database migrations
+
+Schema changes are applied by the `internal/migrate` component on startup
+(`database.migrate: true`, the default). It is a task framework copied from an
+initializer: a fixed, ordered list of named tasks, each an arbitrary Go
+function (`Task{Name, Once, Run func(ctx, *Migrator) error}`) that receives the
+`Migrator` (repositories, logger, lock) and does whatever its migration
+needs — run SQL, rewrite rows, call an API. The framework itself only brackets
+each task with bookkeeping.
+
+- `migration_tasks` records the completed task name, the build `version` that
+  completed it and the completion time. A task marked `Once` is skipped once
+  its record is `complete`; deleting the record makes it run again on the next
+  startup, so every `Once` task must be idempotent.
+- `schema_version` records the build version that last finished a migration
+  run. Before running tasks the upgrade path is checked: a database migrated by
+  a newer build (downgrade) is refused, and so is one older than
+  `migrate.MigrationFloor` (set it to the previous release tag whenever
+  migration tasks are added or removed; empty disables the floor check).
+- A distributed lock (`internal/lock`, Postgres advisory locks) keeps a single
+  instance migrating.
+- The build version comes from `-ldflags -X .../internal/version.Version=...`
+  (`Makefile`, `Containerfile.backend`, default `dev`, which disables the
+  version comparison).
+
+The task list is currently empty; migration tasks are added one logical change
+at a time under `internal/migrate`.
+
+The console's **Settings → Migration** page lists the recorded tasks with their
+status, completed version and completion time, and lets an operator delete a
+record.
 
 ## Upgrading from "virtual models"
 

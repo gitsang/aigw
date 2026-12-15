@@ -15,6 +15,11 @@ export default {
   note: 'Matched auto-requests are logged as ',
   noteKey: ' in ',
   noteTail: '.',
+  nav: {
+    routing: 'Model matching',
+    backup: 'Backup & restore',
+    migration: 'Migration'
+  },
   backup: {
     title: 'Backup & restore',
     description: 'Move the whole gateway configuration between instances.',
@@ -55,6 +60,44 @@ export default {
       descriptionFallback:
         'This overwrites the existing configuration. Sections missing from the file are kept. Request logs are not touched. This cannot be undone.',
       confirmText: 'Restore'
+    }
+  },
+  migration: {
+    pageTitle: 'Migration · aigw',
+    heading: 'Migration',
+    description: 'Idempotent data migrations recorded by this gateway instance.',
+    version: {
+      app: 'App version',
+      schema: 'Schema version',
+      migratedAt: 'Last migrated',
+      floor: 'Floor'
+    },
+    columns: {
+      taskId: 'Task ID',
+      status: 'Status',
+      version: 'Version',
+      completedAt: 'Completed at',
+      action: 'Action'
+    },
+    status: {
+      pending: 'Pending',
+      running: 'Running',
+      success: 'Completed',
+      failed: 'Failed'
+    },
+    empty: {
+      title: 'No migration records',
+      description: 'Records show up here after the gateway runs schema migration tasks.'
+    },
+    delete: {
+      action: 'Delete record',
+      aria: 'Delete migration record',
+      title: 'Delete this migration record?',
+      description:
+        'The record for task {id} is removed. A later startup may run that migration again. This cannot be undone.',
+      confirmText: 'Delete',
+      success: 'Deleted migration record {id}',
+      busy: 'Deleting…'
     }
   }
 };
