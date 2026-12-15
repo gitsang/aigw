@@ -87,17 +87,17 @@ type ProviderInput struct {
 }
 
 type RoutingTarget struct {
-	ID              string        `json:"id"`
-	RoutingID       string        `json:"routing_id"`
-	Role            string        `json:"role"`
-	ProviderID      string        `json:"provider_id"`
-	ProviderName    string        `json:"provider_name"`
-	ProviderBaseURL string        `json:"provider_base_url,omitempty"`
-	ProviderModelID string        `json:"provider_model_id,omitempty"`
-	UpstreamModel   string        `json:"upstream_model"`
-	Weight          int           `json:"weight"`
-	Priority        int           `json:"priority"`
-	Enabled         bool          `json:"enabled"`
+	ID              string `json:"id"`
+	RoutingID       string `json:"routing_id"`
+	Role            string `json:"role"`
+	ProviderID      string `json:"provider_id"`
+	ProviderName    string `json:"provider_name"`
+	ProviderBaseURL string `json:"provider_base_url,omitempty"`
+	ProviderModelID string `json:"provider_model_id,omitempty"`
+	UpstreamModel   string `json:"upstream_model"`
+	Weight          int    `json:"weight"`
+	Priority        int    `json:"priority"`
+	Enabled         bool   `json:"enabled"`
 }
 
 type Routing struct {
@@ -174,10 +174,10 @@ type ProviderModelInput struct {
 	Enabled         *bool     `json:"enabled"`
 }
 
-type APITypeResolution struct {
-	APIType string `json:"api_type"`
-	Path    string `json:"path"`
-	Model   string `json:"model,omitempty"`
+type APISchemaResolution struct {
+	APISchema string `json:"api_schema"`
+	Path      string `json:"path"`
+	Model     string `json:"model,omitempty"`
 }
 
 type APIKey struct {
@@ -202,7 +202,7 @@ type RequestLog struct {
 	ID               int64     `json:"id"`
 	CreatedAt        time.Time `json:"time"`
 	RequestID        string    `json:"request_id"`
-	APIType          string    `json:"api_type"`
+	APISchema        string    `json:"api_schema"`
 	Model            string    `json:"model"`
 	UpstreamModel    string    `json:"upstream_model"`
 	APIKeyName       string    `json:"api_key_name"`
@@ -222,13 +222,13 @@ type RequestLog struct {
 }
 
 type LogFilter struct {
-	Limit    int
-	Offset   int
-	APIType  string
-	Model    string
-	KeyName  string
-	Provider string
-	Status   int
+	Limit     int
+	Offset    int
+	APISchema string
+	Model     string
+	KeyName   string
+	Provider  string
+	Status    int
 	// Search is a CEL expression over request_logs fields (model, status,
 	// latency_ms, ...) translated to a SQL WHERE clause by
 	// internal/logfilter. Empty means no search filter.

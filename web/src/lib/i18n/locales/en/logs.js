@@ -64,7 +64,7 @@ export default {
       time: 'Time',
       routing: 'Routing',
       model: 'Model / Provider',
-      protocol: 'Protocol',
+      apiSchema: 'API Schema',
       caller: 'Caller',
       latency: 'Latency',
       tokens: 'Tokens',

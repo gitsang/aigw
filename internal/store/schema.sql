@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS request_logs (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     request_id TEXT NOT NULL DEFAULT '',
-    api_type TEXT NOT NULL,
+    api_schema TEXT NOT NULL,
     model TEXT NOT NULL,
     upstream_model TEXT NOT NULL DEFAULT '',
     api_key_name TEXT NOT NULL DEFAULT '',
@@ -236,6 +236,22 @@ CREATE TABLE IF NOT EXISTS request_logs (
     error TEXT NOT NULL DEFAULT '',
     client_ip TEXT NOT NULL DEFAULT ''
 );
+-- request_logs.api_type was renamed to api_schema: the inbound API dialect is
+-- an api_schema everywhere else (routing CEL, providers, models).
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'request_logs' AND column_name = 'api_type')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_name = 'request_logs' AND column_name = 'api_schema') THEN
+        ALTER TABLE request_logs RENAME COLUMN api_type TO api_schema;
+    END IF;
+    IF to_regclass('public.idx_request_logs_api_type') IS NOT NULL
+       AND to_regclass('public.idx_request_logs_api_schema') IS NULL THEN
+        ALTER INDEX idx_request_logs_api_type RENAME TO idx_request_logs_api_schema;
+    END IF;
+END $$;
+
 -- Routing-level policies are no longer logged.
 ALTER TABLE request_logs DROP COLUMN IF EXISTS fallback_policy;
 ALTER TABLE request_logs DROP COLUMN IF EXISTS retry_policy;
@@ -245,7 +261,7 @@ ALTER TABLE request_logs DROP COLUMN IF EXISTS app;
 DROP INDEX IF EXISTS idx_request_logs_app;
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_request_logs_model ON request_logs(model);
-CREATE INDEX IF NOT EXISTS idx_request_logs_api_type ON request_logs(api_type);
+CREATE INDEX IF NOT EXISTS idx_request_logs_api_schema ON request_logs(api_schema);
 CREATE INDEX IF NOT EXISTS idx_routing_targets_routing_id ON routing_targets(routing_id);
 CREATE INDEX IF NOT EXISTS idx_routing_targets_provider_id ON routing_targets(provider_id);
 

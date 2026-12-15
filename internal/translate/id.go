@@ -13,9 +13,9 @@ func randomSuffix() string {
 	return hex.EncodeToString(b)
 }
 
-func randomID(apiType string) string {
+func randomID(apiSchema string) string {
 	prefix := "chatcmpl-"
-	switch apiType {
+	switch apiSchema {
 	case APIResponses:
 		prefix = "resp_"
 	case APIMessages:

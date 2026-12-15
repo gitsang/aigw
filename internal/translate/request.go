@@ -29,8 +29,8 @@ func textContent(v any) string {
 	}
 }
 
-func ParseRequest(apiType string, body []byte) (Request, error) {
-	switch apiType {
+func ParseRequest(apiSchema string, body []byte) (Request, error) {
+	switch apiSchema {
 	case APIChat:
 		return parseChatRequest(body)
 	case APIResponses:
@@ -40,7 +40,7 @@ func ParseRequest(apiType string, body []byte) (Request, error) {
 	case APIInteractions:
 		return parseInteractionsRequest(body)
 	default:
-		return Request{}, fmt.Errorf("unsupported API type %q", apiType)
+		return Request{}, fmt.Errorf("unsupported api_schema %q", apiSchema)
 	}
 }
 
@@ -506,9 +506,9 @@ func interactionsResponseFormatToIR(v any) any {
 	}
 }
 
-func BuildUpstreamRequest(apiType string, req Request, upstreamModel string) ([]byte, error) {
+func BuildUpstreamRequest(apiSchema string, req Request, upstreamModel string) ([]byte, error) {
 	var payload map[string]any
-	switch apiType {
+	switch apiSchema {
 	case APIChat:
 		payload = buildChatRequest(req, upstreamModel)
 	case APIResponses:
@@ -518,7 +518,7 @@ func BuildUpstreamRequest(apiType string, req Request, upstreamModel string) ([]
 	case APIInteractions:
 		payload = buildInteractionsRequest(req, upstreamModel)
 	default:
-		return nil, fmt.Errorf("unsupported upstream API type %q", apiType)
+		return nil, fmt.Errorf("unsupported upstream api_schema %q", apiSchema)
 	}
 	return json.Marshal(payload)
 }

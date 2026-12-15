@@ -1,4 +1,4 @@
-export const API_PROTOCOLS = [
+export const API_SCHEMAS = [
   { value: 'chat.completions', label: 'Chat Completions', defaultEndpoint: '/v1/chat/completions' },
   { value: 'responses', label: 'Responses', defaultEndpoint: '/v1/responses' },
   { value: 'messages', label: 'Messages', defaultEndpoint: '/v1/messages' },
@@ -9,14 +9,14 @@ export const API_PROTOCOLS = [
   }
 ];
 
-export const API_PROTOCOL_VALUES = API_PROTOCOLS.map((protocol) => protocol.value);
+export const API_SCHEMA_VALUES = API_SCHEMAS.map((apiSchema) => apiSchema.value);
 
 export function apiSchemaLabel(value) {
-  return API_PROTOCOLS.find((protocol) => protocol.value === value)?.label ?? value;
+  return API_SCHEMAS.find((apiSchema) => apiSchema.value === value)?.label ?? value;
 }
 
 export function apiSchemaDefaultEndpoint(value) {
-  return API_PROTOCOLS.find((protocol) => protocol.value === value)?.defaultEndpoint ?? '';
+  return API_SCHEMAS.find((apiSchema) => apiSchema.value === value)?.defaultEndpoint ?? '';
 }
 
 function hasEntries(schema) {
@@ -25,18 +25,18 @@ function hasEntries(schema) {
 
 export function blankAPISchema() {
   return Object.fromEntries(
-    API_PROTOCOLS.map((protocol) => [protocol.value, { enabled: true, endpoint: '' }])
+    API_SCHEMAS.map((apiSchema) => [apiSchema.value, { enabled: true, endpoint: '' }])
   );
 }
 
 export function apiSchemaToForm(schema) {
   if (!hasEntries(schema)) return blankAPISchema();
   return Object.fromEntries(
-    API_PROTOCOLS.map((protocol) => [
-      protocol.value,
+    API_SCHEMAS.map((apiSchema) => [
+      apiSchema.value,
       {
-        enabled: Boolean(schema[protocol.value]?.enabled),
-        endpoint: schema[protocol.value]?.endpoint ?? ''
+        enabled: Boolean(schema[apiSchema.value]?.enabled),
+        endpoint: schema[apiSchema.value]?.endpoint ?? ''
       }
     ])
   );
@@ -44,11 +44,11 @@ export function apiSchemaToForm(schema) {
 
 export function formToAPISchema(formSchema) {
   return Object.fromEntries(
-    API_PROTOCOLS.map((protocol) => [
-      protocol.value,
+    API_SCHEMAS.map((apiSchema) => [
+      apiSchema.value,
       {
-        enabled: Boolean(formSchema?.[protocol.value]?.enabled),
-        endpoint: String(formSchema?.[protocol.value]?.endpoint ?? '').trim()
+        enabled: Boolean(formSchema?.[apiSchema.value]?.enabled),
+        endpoint: String(formSchema?.[apiSchema.value]?.endpoint ?? '').trim()
       }
     ])
   );
@@ -61,22 +61,22 @@ export function effectiveAPISchema(modelSchema, providerSchema) {
       ? providerSchema
       : null;
   const resolved = {};
-  for (const protocol of API_PROTOCOLS) {
-    const enabled = supportSchema ? Boolean(supportSchema[protocol.value]?.enabled) : true;
+  for (const apiSchema of API_SCHEMAS) {
+    const enabled = supportSchema ? Boolean(supportSchema[apiSchema.value]?.enabled) : true;
     let endpoint = '';
     if (enabled) {
       endpoint =
-        String(modelSchema?.[protocol.value]?.endpoint ?? '').trim() ||
-        String(providerSchema?.[protocol.value]?.endpoint ?? '').trim() ||
-        protocol.defaultEndpoint;
+        String(modelSchema?.[apiSchema.value]?.endpoint ?? '').trim() ||
+        String(providerSchema?.[apiSchema.value]?.endpoint ?? '').trim() ||
+        apiSchema.defaultEndpoint;
     }
-    resolved[protocol.value] = { enabled, endpoint };
+    resolved[apiSchema.value] = { enabled, endpoint };
   }
   return resolved;
 }
 
-export function apiSchemaProtocols(schema) {
-  return API_PROTOCOLS.filter((protocol) => schema?.[protocol.value]?.enabled).map(
-    (protocol) => protocol.value
+export function enabledAPISchemas(schema) {
+  return API_SCHEMAS.filter((apiSchema) => schema?.[apiSchema.value]?.enabled).map(
+    (apiSchema) => apiSchema.value
   );
 }

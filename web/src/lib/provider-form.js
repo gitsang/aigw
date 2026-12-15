@@ -84,9 +84,9 @@ export function validateProvider(form) {
   } else if (!/^https?:\/\//i.test(form.base_url.trim())) {
     errors.push({ tab: 'basic', message: t('providers.validation.baseUrlScheme') });
   }
-  const enabledProtocols = Object.values(form.api_schema || {}).filter((entry) => entry.enabled);
-  if (!enabledProtocols.length) {
-    errors.push({ tab: 'basic', message: t('providers.validation.protocolsRequired') });
+  const enabledSchemas = Object.values(form.api_schema || {}).filter((entry) => entry.enabled);
+  if (!enabledSchemas.length) {
+    errors.push({ tab: 'basic', message: t('providers.validation.apiSchemasRequired') });
   }
 
   if (form.proxy_type && form.proxy_type !== 'none' && !form.proxy_url.trim()) {

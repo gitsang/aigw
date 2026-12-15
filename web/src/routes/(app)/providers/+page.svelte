@@ -52,7 +52,7 @@
     rowsToMap,
     formatDuration
   } from '$lib/provider-form.js';
-  import { API_PROTOCOLS } from '$lib/api-schema.js';
+  import { API_SCHEMAS } from '$lib/api-schema.js';
 
   const AUTH_OPTIONS = [
     { value: 'bearer', labelKey: 'providers.basic.auth.bearer' },
@@ -518,29 +518,29 @@
 
             <div class="space-y-2">
               <div>
-                <div class="text-xs font-medium">{t('providers.protocols.title')}</div>
+                <div class="text-xs font-medium">{t('providers.apiSchemas.title')}</div>
                 <p class="mt-0.5 text-[10.5px] text-muted-foreground">
-                  {t('providers.protocols.description')}
+                  {t('providers.apiSchemas.description')}
                 </p>
               </div>
               <div class="space-y-1.5">
-                {#each API_PROTOCOLS as protocol (protocol.value)}
-                  {@const entry = form.api_schema[protocol.value]}
+                {#each API_SCHEMAS as apiSchema (apiSchema.value)}
+                  {@const entry = form.api_schema[apiSchema.value]}
                   <div
                     class="grid grid-cols-[150px_minmax(0,1fr)] items-center gap-2 rounded-md border px-2 py-1.5"
                     class:opacity-60={!entry.enabled}
                   >
                     <label class="flex items-center gap-2 text-xs">
                       <Checkbox bind:checked={entry.enabled} />
-                      <span>{protocol.label}</span>
+                      <span>{apiSchema.label}</span>
                     </label>
                     <Input
                       class="h-7 font-mono text-[11px]"
                       bind:value={entry.endpoint}
-                      placeholder={protocol.defaultEndpoint}
+                      placeholder={apiSchema.defaultEndpoint}
                       disabled={!entry.enabled}
-                      aria-label={t('providers.protocols.endpointAria', {
-                        protocol: protocol.label
+                      aria-label={t('providers.apiSchemas.endpointAria', {
+                        apiSchema: apiSchema.label
                       })}
                     />
                   </div>

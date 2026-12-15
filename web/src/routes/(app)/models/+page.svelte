@@ -23,7 +23,7 @@
   import StatusBadge from '$lib/components/app/status-badge.svelte';
 
   import { formatTokenBudget } from '$lib/model-form.js';
-  import { apiSchemaLabel, apiSchemaProtocols } from '$lib/api-schema.js';
+  import { enabledAPISchemas, apiSchemaLabel } from '$lib/api-schema.js';
 
   let models = $state([]);
   let loading = $state(true);
@@ -138,7 +138,7 @@
           <Table.Head>{t('models.column.modelId')}</Table.Head>
           <Table.Head>{t('models.column.source')}</Table.Head>
           <Table.Head>{t('models.column.providerName')}</Table.Head>
-          <Table.Head>{t('models.column.protocol')}</Table.Head>
+          <Table.Head>{t('models.column.apiSchema')}</Table.Head>
           <Table.Head class="text-right">{t('models.column.context')}</Table.Head>
           <Table.Head class="text-right">{t('models.column.price')}</Table.Head>
           <Table.Head>{t('models.column.status')}</Table.Head>
@@ -196,8 +196,8 @@
               </Table.Cell>
               <Table.Cell>
                 <div class="flex flex-wrap gap-1">
-                  {#each apiSchemaProtocols(model.api_schema) as type (type)}
-                    <StatusBadge tone="neutral">{apiSchemaLabel(type)}</StatusBadge>
+                  {#each enabledAPISchemas(model.api_schema) as apiSchema (apiSchema)}
+                    <StatusBadge tone="neutral">{apiSchemaLabel(apiSchema)}</StatusBadge>
                   {/each}
                 </div>
               </Table.Cell>

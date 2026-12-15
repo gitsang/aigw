@@ -68,7 +68,7 @@ var fields = map[string]field{
 	"provider":          {column: "provider_name", kind: kindString},
 	"routing":           {column: "routing_name", kind: kindString},
 	"api_key":           {column: "api_key_name", kind: kindString},
-	"api_type":          {column: "api_type", kind: kindString},
+	"api_schema":        {column: "api_schema", kind: kindString},
 	"request_id":        {column: "request_id", kind: kindString},
 	"client_ip":         {column: "client_ip", kind: kindString},
 	"error":             {column: "error", kind: kindString},

@@ -60,10 +60,10 @@ export default {
     showApiKey: '显示 API Key',
     hideApiKey: '隐藏 API Key'
   },
-  protocols: {
-    title: '上游协议',
-    description: '该上游支持的协议；Endpoint 留空使用默认值。',
-    endpointAria: '{protocol} Endpoint'
+  apiSchemas: {
+    title: '上游 API Schema',
+    description: '该上游支持的 API Schema；Endpoint 留空使用默认值。',
+    endpointAria: '{apiSchema} Endpoint'
   },
   request: {
     timeout: '请求超时 (ms)',
@@ -224,7 +224,7 @@ export default {
     nameRequired: '请填写名称',
     baseUrlRequired: '请填写 Base URL',
     baseUrlScheme: 'Base URL 必须以 http:// 或 https:// 开头',
-    protocolsRequired: '至少启用一种上游协议',
+    apiSchemasRequired: '至少启用一种上游 API Schema',
     proxyUrlRequired: '启用代理时必须填写代理 URL',
     retryCountRange: '重试次数必须在 0-20 之间',
     backoffNonNegative: '退避时间不能为负数',

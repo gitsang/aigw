@@ -13,10 +13,10 @@ SvelteKit management console.
   - `POST /v1/messages` and `POST /messages` (Anthropic Messages)
   - `POST /v1beta/interactions` and `POST /v1/interactions`
     (Google Gemini Interactions API)
-- **Bidirectional protocol translation**
-  - Every inbound protocol can be routed to any supported upstream protocol —
+- **Bidirectional API schema translation**
+  - Every inbound API schema can be routed to any supported upstream API schema —
     request bodies, non-streaming responses and SSE streams are converted through
-    a provider-neutral IR. An inbound protocol the upstream speaks is forwarded
+    a provider-neutral IR. An inbound API schema the upstream speaks is forwarded
     untouched; otherwise the gateway falls back to `chat.completions`, `responses`,
     `messages`, then `interactions`.
 - **Routing** (CEL rules)
@@ -27,7 +27,7 @@ SvelteKit management console.
     autocompletion, hover and diagnostics, powered by the
     [cells](https://github.com/stefanvanburen/cells) language server (same
     cel-go engine as the gateway) over a WebSocket LSP bridge. The requested model is split at the
-    first `/` into provider and model id; `api_schema` is the inbound protocol
+    first `/` into provider and model id; `api_schema` is the inbound API schema
     (`chat.completions`, `responses`, `messages`, `interactions`). An empty
     expression matches every request.
   - Routings are evaluated by `priority`, higher first (ties by creation
@@ -51,8 +51,8 @@ SvelteKit management console.
     provider model whose public id _contains_ the requested name. A request
     for `deepseek/deepseek-flash` therefore resolves to
     `yllm/deepseek/deepseek-flash` when only `yllm` is configured.
-  - The matched model keeps its provider-level protocol, path, retry and proxy
-    settings; the request log records `auto-match` in `routing_name`.
+  - The matched model keeps its provider-level API schema, endpoint, retry and
+    proxy settings; the request log records `auto-match` in `routing_name`.
 - **Multi API key management**
   - Create/list/update/delete client API keys from the UI.
   - Only a SHA-256 hash is stored; the plaintext key is shown exactly once.
@@ -61,7 +61,7 @@ SvelteKit management console.
 - **Cost accounting** — pricing is per model (input/output per 1M tokens); each log
   row stores computed cost based on the model actually used.
 - **Observability**
-  - Full request log: time, entry protocol, model, upstream model, API key name,
+  - Full request log: time, entry API schema, model, upstream model, API key name,
     provider, routing name, status, latency, prompt/completion/total tokens, cost,
     stream flag, attempt count, fallback used, error, client IP.
   - Dashboard: request counts, success rate, avg/P95 latency, token totals, cost,
@@ -108,11 +108,11 @@ web/                  SvelteKit frontend
 Request flow:
 
 ```
-client → API key auth → protocol parse (IR)
+client → API key auth → api_schema parse (IR)
        → split model into provider / model-id (first "/")
        → CEL routing rules match (first match wins) → else auto model match
        → weighted LB, then ordered fallbacks (one pass)
-       → protocol resolution (inbound first, else fixed fallback order)
+       → api_schema resolution (inbound first, else fixed fallback order)
        → upstream call with provider-level retry
        → response or SSE translation → client
        → async usage/cost/attempt logging → PostgreSQL
@@ -238,12 +238,12 @@ curl http://localhost:8080/v1beta/interactions \
 ```
 
 Streaming (`"stream": true`) is supported for all four entrypoints, including
-cross-protocol streaming conversion.
+cross-API-schema streaming conversion.
 
 ## Provider configuration → models → routing
 
-An **upstream protocol** is one of `chat.completions`, `responses`, `messages` or
-`interactions` — the request/response schema an upstream speaks. Protocols are
+An **API schema** is one of `chat.completions`, `responses`, `messages` or
+`interactions` — the request/response shape an upstream speaks. API schemas are
 configured as a single `api_schema` document, **per provider and per model**, never
 per target and never per routing rule:
 
@@ -256,24 +256,24 @@ per target and never per routing rule:
 }
 ```
 
-- `enabled` — whether the upstream speaks that protocol.
+- `enabled` — whether the upstream speaks that API schema.
 - `endpoint` — the upstream path for it. An empty string means the built-in
   default (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`,
   `/v1beta/interactions`).
 - `{}` (empty document) means **not configured**: a provider then speaks the
   built-in defaults and a provider model inherits its provider. A non-empty
-  document is the complete list, so a protocol missing from it is unsupported.
+  document is the complete list, so an API schema missing from it is unsupported.
 
 1. **Provider level** — each provider declares the `api_schema` it supports.
 2. **Model level** — models exist only under a provider. They can be pulled from the
    provider's OpenAI-compatible `GET /models` endpoint or added manually. Every model
-   may override the provider's `api_schema` (per protocol `enabled` and `endpoint`)
+   may override the provider's `api_schema` (per API schema `enabled` and `endpoint`)
    and carries its own **input/output price per 1M tokens** used for cost accounting.
 3. **Routing** — the console's **Routing** page edits routing rules: a name, an
    optional description, a CEL `rules` expression, a matching `priority`
    (optional, defaults to the rule length) and a target set (provider + one of
    its models, role LB/fallback, weight and target priority). Routing accepts
-   **every** entry protocol; nothing about protocols is configured there.
+   **every** entry API schema; nothing about API schemas is configured there.
 
    A target's model field is a type-ahead: it lists the provider's catalog
    models and filters them as you type, and any text that matches no catalog
@@ -292,19 +292,19 @@ Resolution rules for an inbound request:
   its targets. With no match and auto
   model matching enabled, the request goes to the first provider model whose
   `{providerId}/{modelId}` id contains the requested name (case-insensitive).
-- Protocol conversion is **global**, resolved per target from the destination
+- API schema conversion is **global**, resolved per target from the destination
   model/provider — never from the routing rule. A target's effective
   `api_schema` is resolved as
   `model api_schema > provider api_schema > built-in defaults` for support, and
-  per protocol `model endpoint > provider endpoint > built-in default` for the
+  per API schema `model endpoint > provider endpoint > built-in default` for the
   path.
-- **The inbound protocol is forwarded as-is** whenever that upstream supports it —
+- **The inbound API schema is forwarded as-is** whenever that upstream supports it —
   no translation happens in the common case.
 - If the upstream does not support it, the gateway falls back in the fixed order
   **`chat.completions` → `responses` → `messages` → `interactions`** and takes the
-  first protocol the upstream supports, translating the request/response/stream as
+  first API schema the upstream supports, translating the request/response/stream as
   needed.
-- Targets carry neither a protocol nor an endpoint field: both are resolved from
+- Targets carry neither an `api_schema` nor an endpoint field: both are resolved from
   the model/provider `api_schema`.
 
 Example: two targets whose upstreams support `chat.completions + responses`
@@ -316,7 +316,7 @@ Example: two targets whose upstreams support `chat.completions + responses`
 | Responses        | Responses (exact match)        | Responses (exact match) |
 | Messages         | `responses` (translated)       | Messages (exact match)  |
 
-Streaming is a request-body flag (`"stream": true`), not a separate protocol: it
+Streaming is a request-body flag (`"stream": true`), not a separate API schema: it
 is never part of `api_schema`.
 
 ### Model pricing from models.dev
@@ -378,7 +378,7 @@ Its default priority of 0 makes it match after any rule-bearing routing; set
 
 ## Google Gemini (Interactions API)
 
-The fourth protocol is Google's **Interactions API**, which became Google's
+The fourth API schema is Google's **Interactions API**, which became Google's
 recommended interface for Gemini in June 2026; the older `generateContent` API is
 now legacy but still supported upstream. It is not an OpenAI or Anthropic shape,
 so it gets its own translation target:
@@ -387,7 +387,7 @@ so it gets its own translation target:
   `x-goog-api-key` accepted as the API-key header (alongside `Authorization:
 Bearer` and `x-api-key`).
 - **Upstream**: set a provider's `auth_type` to `x-goog-api-key` and enable the
-  `interactions` protocol in its `api_schema`; the default endpoint is
+  `interactions` API schema in its `api_schema`; the default endpoint is
   `/v1beta/interactions`.
 
 ```json
@@ -410,10 +410,10 @@ Differences the translation layer accounts for:
   with no nested `function` object.
 - Streaming is a step-based SSE protocol (`step.start` / `step.delta` / `step.stop`
   plus `interaction.created` / `interaction.completed`), converted to and from the
-  other protocols' SSE shapes.
+  other API schemas' SSE shapes.
 - The Interactions API has **no `temperature` or `top_p`** — sampling is steered by
   `thinking_level`. Those fields are dropped when translating _to_ interactions and
-  never cause an error; they still flow between the other three protocols.
+  never cause an error; they still flow between the other three API schemas.
 - The gateway sends `store: false` by default so interactions are not retained
   server-side; callers that pass `previous_interaction_id` still get server-side
   conversation state.
@@ -474,7 +474,7 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | POST   | `/api/admin/keys`                                         | create key (returns plaintext once)            |
 | PUT    | `/api/admin/keys/{id}`                                    | update key                                     |
 | DELETE | `/api/admin/keys/{id}`                                    | delete key                                     |
-| GET    | `/api/admin/logs`                                         | paginated/filterable request logs              |
+| GET    | `/api/admin/logs`                                         | paginated/filterable request logs (`api_schema`, `model`, `search`, ...) |
 | GET    | `/api/admin/stats?range=24h`                              | aggregated statistics                          |
 | GET    | `/healthz`                                                | liveness                                       |
 | GET    | `/readyz`                                                 | readiness (checks PostgreSQL)                  |
@@ -499,6 +499,12 @@ automatic on startup (`database.migrate: true`) and keeps existing data:
 
 The old `/api/admin/virtual-models` and `/api/admin/routes` endpoints are
 removed; use `/api/admin/routings`.
+
+The inbound API dialect used to be called `api_type` in request logs, the logs
+filter (`/api/admin/logs?api_type=...`), the logs CEL search and the logs LSP
+environment. It is now `api_schema` everywhere, matching routing rules and the
+provider/model configuration document; `request_logs.api_type` is renamed to
+`api_schema` in place on startup, preserving history.
 
 ## Security notes
 

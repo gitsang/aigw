@@ -2,9 +2,9 @@ export default {
   title: '登录 · aigw',
   heroTitleLine1: '一个入口，',
   heroTitleLine2: '管理所有 LLM 流量',
-  heroSubtitle: '多协议互通、可观测成本的统一 LLM 网关。',
+  heroSubtitle: '多 API Schema 互通、可观测成本的统一 LLM 网关。',
   highlight: {
-    unified: '统一 LLM 入口，多协议互转',
+    unified: '统一 LLM 入口，多 API Schema 互转',
     routing: '加权负载均衡与自动 fallback',
     cost: '逐请求 token 与成本核算'
   },

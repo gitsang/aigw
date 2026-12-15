@@ -15,7 +15,7 @@ export default {
     modelId: '模型 ID',
     source: '来源',
     providerName: 'Provider / 名称',
-    protocol: '协议',
+    apiSchema: 'API Schema',
     context: '上下文',
     price: '价格 / 1M',
     status: '状态',

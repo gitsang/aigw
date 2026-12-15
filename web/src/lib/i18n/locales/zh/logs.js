@@ -61,7 +61,7 @@ export default {
       time: '时间',
       routing: '路由',
       model: 'Model / Provider',
-      protocol: '协议',
+      apiSchema: 'API Schema',
       caller: '调用方',
       latency: '延迟',
       tokens: 'Tokens',

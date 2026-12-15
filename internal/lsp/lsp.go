@@ -206,7 +206,7 @@ variables:
     description: Model id (after the first "/", or the whole string).
   - name: api_schema
     type: string
-    description: Inbound protocol id (chat.completions, responses, messages, interactions).
+    description: Inbound api_schema (chat.completions, responses, messages, interactions).
 `
 
 // logsEnvironment declares the request_logs fields understood by
@@ -228,9 +228,9 @@ variables:
   - name: api_key
     type: string
     description: API key name.
-  - name: api_type
+  - name: api_schema
     type: string
-    description: Inbound protocol id (chat.completions, responses, messages, interactions).
+    description: Inbound api_schema (chat.completions, responses, messages, interactions).
   - name: request_id
     type: string
     description: Gateway request id.

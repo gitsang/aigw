@@ -252,7 +252,7 @@ func ApplyAuth(h http.Header, target store.RuntimeTarget) {
 			h.Set("Authorization", "Bearer "+target.APIKey)
 		}
 	}
-	if target.APIType == store.APIMessages && h.Get("anthropic-version") == "" {
+	if target.APISchema == store.APIMessages && h.Get("anthropic-version") == "" {
 		h.Set("anthropic-version", "2023-06-01")
 	}
 }

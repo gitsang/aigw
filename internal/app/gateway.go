@@ -54,7 +54,7 @@ type attemptState struct {
 	usage      translate.Usage
 }
 
-func apiTypeForPath(path string) string {
+func apiSchemaForPath(path string) string {
 	switch path {
 	case "/v1/responses":
 		return translate.APIResponses
@@ -67,7 +67,7 @@ func apiTypeForPath(path string) string {
 	}
 }
 
-func (a *App) Gateway(apiType string) http.HandlerFunc {
+func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		requestID := "req_" + strings.ReplaceAll(uuid.NewString(), "-", "")
@@ -75,7 +75,7 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 
 		apiKey, err := a.authenticateAPIKey(r)
 		if err != nil {
-			writeGatewayError(w, apiType, http.StatusUnauthorized, "invalid_api_key", "missing or invalid API key")
+			writeGatewayError(w, apiSchema, http.StatusUnauthorized, "invalid_api_key", "missing or invalid API key")
 			return
 		}
 		defer a.store.TouchAPIKey(context.Background(), apiKey.ID)
@@ -83,34 +83,34 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 		r.Body = http.MaxBytesReader(w, r.Body, a.cfg.Gateway.MaxBodyBytes)
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
-			writeGatewayError(w, apiType, http.StatusRequestEntityTooLarge, "invalid_request_error", "request body is too large or unreadable")
+			writeGatewayError(w, apiSchema, http.StatusRequestEntityTooLarge, "invalid_request_error", "request body is too large or unreadable")
 			return
 		}
 
-		req, err := translate.ParseRequest(apiType, body)
+		req, err := translate.ParseRequest(apiSchema, body)
 		if err != nil {
-			writeGatewayError(w, apiType, http.StatusBadRequest, "invalid_request_error", err.Error())
+			writeGatewayError(w, apiSchema, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return
 		}
 		if strings.TrimSpace(req.Model) == "" {
-			writeGatewayError(w, apiType, http.StatusBadRequest, "invalid_request_error", "model is required")
+			writeGatewayError(w, apiSchema, http.StatusBadRequest, "invalid_request_error", "model is required")
 			return
 		}
 		if len(apiKey.AllowedModels) > 0 && !slices.Contains(apiKey.AllowedModels, req.Model) {
-			writeGatewayError(w, apiType, http.StatusForbidden, "model_not_allowed",
+			writeGatewayError(w, apiSchema, http.StatusForbidden, "model_not_allowed",
 				fmt.Sprintf("API key is not allowed to use model %q", req.Model))
 			return
 		}
 
-		routing, autoTarget, err := a.resolveRouting(r.Context(), req.Model, apiType)
+		routing, autoTarget, err := a.resolveRouting(r.Context(), req.Model, apiSchema)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				writeGatewayError(w, apiType, http.StatusNotFound, "model_not_found",
+				writeGatewayError(w, apiSchema, http.StatusNotFound, "model_not_found",
 					fmt.Sprintf("no routing rule or provider model matched %q", req.Model))
 				return
 			}
 			a.log.Error("resolve routing", "error", err)
-			writeGatewayError(w, apiType, http.StatusInternalServerError, "gateway_error", "failed to resolve routing")
+			writeGatewayError(w, apiSchema, http.StatusInternalServerError, "gateway_error", "failed to resolve routing")
 			return
 		}
 		// The gateway adds no deadline of its own: the provider's timeout_ms is the
@@ -128,11 +128,11 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 			if autoTarget != nil {
 				return a.attemptResolved(execCtx, req, *autoTarget, state)
 			}
-			return a.attempt(execCtx, req, apiType, target, state)
+			return a.attempt(execCtx, req, apiSchema, target, state)
 		})
 
 		logEntry := store.RequestLog{
-			RequestID: requestID, APIType: apiType, Model: req.Model,
+			RequestID: requestID, APISchema: apiSchema, Model: req.Model,
 			APIKeyName: apiKey.Name, RoutingName: routing.Name, Stream: req.Stream,
 			AttemptCount: len(result.Attempts), FallbackUsed: result.FallbackUsed,
 			ClientIP: clientIP(r),
@@ -184,18 +184,18 @@ func (a *App) Gateway(apiType string) http.HandlerFunc {
 					status = http.StatusBadGateway
 				}
 			}
-			writeGatewayError(w, apiType, status, "upstream_error", result.Err.Error())
+			writeGatewayError(w, apiSchema, status, "upstream_error", result.Err.Error())
 			return
 		}
 
 		if req.Stream {
-			status = a.streamResponse(w, r, apiType, req, state)
+			status = a.streamResponse(w, r, apiSchema, req, state)
 			return
 		}
-		downstream, err := translate.BuildResponse(apiType, state.parsed, req.Model)
+		downstream, err := translate.BuildResponse(apiSchema, state.parsed, req.Model)
 		if err != nil {
 			status = http.StatusBadGateway
-			writeGatewayError(w, apiType, status, "gateway_error", err.Error())
+			writeGatewayError(w, apiSchema, status, "gateway_error", err.Error())
 			return
 		}
 		status = http.StatusOK
@@ -213,7 +213,7 @@ func splitRequestedModel(requested string) (provider, model string) {
 	return "", requested
 }
 
-func (a *App) resolveRouting(ctx context.Context, requestedModel, inboundAPIType string) (store.Routing, *store.RuntimeTarget, error) {
+func (a *App) resolveRouting(ctx context.Context, requestedModel, inboundAPISchema string) (store.Routing, *store.RuntimeTarget, error) {
 	provider, model := splitRequestedModel(requestedModel)
 	routings, err := a.store.ListRoutings(ctx)
 	if err != nil {
@@ -223,7 +223,7 @@ func (a *App) resolveRouting(ctx context.Context, requestedModel, inboundAPIType
 		if !routing.Enabled {
 			continue
 		}
-		ok, err := rules.Match(routing.Rules, provider, model, inboundAPIType)
+		ok, err := rules.Match(routing.Rules, provider, model, inboundAPISchema)
 		if err != nil {
 			a.log.Warn("routing rule evaluation failed", "routing", routing.Name, "error", err)
 			continue
@@ -239,7 +239,7 @@ func (a *App) resolveRouting(ctx context.Context, requestedModel, inboundAPIType
 	if err != nil {
 		return store.Routing{}, nil, err
 	}
-	target, err := a.store.ResolveModelTarget(ctx, match.ProviderModelID, inboundAPIType)
+	target, err := a.store.ResolveModelTarget(ctx, match.ProviderModelID, inboundAPISchema)
 	if err != nil {
 		return store.Routing{}, nil, err
 	}
@@ -266,8 +266,8 @@ func autoMatchRouting(target store.RuntimeTarget) store.Routing {
 	}
 }
 
-func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPIType string, target store.RoutingTarget, state *attemptState) router.AttemptOutcome {
-	runtimeTarget, err := a.store.ResolveTarget(ctx, target.ID, inboundAPIType)
+func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPISchema string, target store.RoutingTarget, state *attemptState) router.AttemptOutcome {
+	runtimeTarget, err := a.store.ResolveTarget(ctx, target.ID, inboundAPISchema)
 	if err != nil {
 		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: fmt.Errorf("load target: %w", err)}
 	}
@@ -276,7 +276,7 @@ func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPIType
 
 func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtimeTarget store.RuntimeTarget, state *attemptState) router.AttemptOutcome {
 	*state = attemptState{target: runtimeTarget}
-	body, err := translate.BuildUpstreamRequest(runtimeTarget.APIType, req, runtimeTarget.UpstreamModel)
+	body, err := translate.BuildUpstreamRequest(runtimeTarget.APISchema, req, runtimeTarget.UpstreamModel)
 	if err != nil {
 		return router.AttemptOutcome{Retryable: false, StatusCode: http.StatusBadGateway, Err: err}
 	}
@@ -306,7 +306,7 @@ func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtim
 		if err != nil {
 			return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
 		}
-		parsed, err := translate.ParseResponse(runtimeTarget.APIType, raw)
+		parsed, err := translate.ParseResponse(runtimeTarget.APISchema, raw)
 		if err != nil {
 			return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
 		}
@@ -331,10 +331,10 @@ func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtim
 	return router.AttemptOutcome{Success: true, StatusCode: http.StatusOK}
 }
 
-func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType string, req translate.Request, state *attemptState) int {
+func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiSchema string, req translate.Request, state *attemptState) int {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeGatewayError(w, apiType, http.StatusInternalServerError, "gateway_error", "streaming is not supported by the server")
+		writeGatewayError(w, apiSchema, http.StatusInternalServerError, "gateway_error", "streaming is not supported by the server")
 		return http.StatusInternalServerError
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -344,7 +344,7 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType str
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	conv := translate.NewStreamConverter(state.target.APIType, apiType, req.Model)
+	conv := translate.NewStreamConverter(state.target.APISchema, apiSchema, req.Model)
 	writer := sse.NewWriter(w)
 	status := http.StatusOK
 
@@ -361,7 +361,7 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType str
 		events, err := conv.Feed(ev)
 		if err != nil {
 			a.log.Warn("stream conversion failed", "error", err, "request_id", r.Header.Get("X-Request-ID"))
-			writeStreamError(writer, apiType, err.Error())
+			writeStreamError(writer, apiSchema, err.Error())
 			flusher.Flush()
 			status = http.StatusBadGateway
 			return false
@@ -384,7 +384,7 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType str
 		}
 		if err != nil {
 			a.log.Warn("read upstream stream", "error", err)
-			writeStreamError(writer, apiType, err.Error())
+			writeStreamError(writer, apiSchema, err.Error())
 			flusher.Flush()
 			status = http.StatusBadGateway
 			break
@@ -397,8 +397,8 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiType str
 	return status
 }
 
-func writeStreamError(w *sse.Writer, apiType, msg string) {
-	switch apiType {
+func writeStreamError(w *sse.Writer, apiSchema, msg string) {
+	switch apiSchema {
 	case translate.APIMessages:
 		_ = w.WriteEvent("error", map[string]any{
 			"type": "error", "error": map[string]any{"type": "api_error", "message": msg},
@@ -485,17 +485,17 @@ func inboundAPIKey(r *http.Request) string {
 	return key
 }
 
-func writeGatewayError(w http.ResponseWriter, apiType string, status int, code, message string) {
+func writeGatewayError(w http.ResponseWriter, apiSchema string, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if apiType == translate.APIMessages {
+	if apiSchema == translate.APIMessages {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"type":  "error",
 			"error": map[string]any{"type": code, "message": message},
 		})
 		return
 	}
-	if apiType == translate.APIInteractions {
+	if apiSchema == translate.APIInteractions {
 		_ = json.NewEncoder(w).Encode(googleErrorBody(status, message))
 		return
 	}

@@ -180,7 +180,7 @@ func matchProviderModel(candidates []ModelMatch, query string) (ModelMatch, bool
 	return ModelMatch{}, false
 }
 
-func (s *Store) ResolveModelTarget(ctx context.Context, providerModelID, inboundAPIType string) (RuntimeTarget, error) {
+func (s *Store) ResolveModelTarget(ctx context.Context, providerModelID, inboundAPISchema string) (RuntimeTarget, error) {
 	var t RuntimeTarget
 	var apiKeyCT, proxyCT string
 	var headersRaw, providerSchemaRaw, modelSchemaRaw, tiersRaw []byte
@@ -226,7 +226,7 @@ WHERE pm.id = $1 AND pm.enabled = TRUE AND p.enabled = TRUE`, providerModelID).S
 	t.Weight = 100
 	t.UpstreamModel = modelID
 	schema := ResolveAPISchema(decodeAPISchema(modelSchemaRaw), decodeAPISchema(providerSchemaRaw))
-	t.APIType = ChooseUpstreamAPIType(schema, inboundAPIType)
-	t.Endpoint = schema[t.APIType].Endpoint
+	t.APISchema = ChooseUpstreamAPISchema(schema, inboundAPISchema)
+	t.Endpoint = schema[t.APISchema].Endpoint
 	return t, nil
 }

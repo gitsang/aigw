@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func IsSupportedAPIType(name string) bool {
+func IsSupportedAPISchema(name string) bool {
 	switch name {
 	case APIChatCompletions, APIResponses, APIMessages, APIInteractions:
 		return true
@@ -18,12 +18,12 @@ func IsSupportedAPIType(name string) bool {
 	return false
 }
 
-func DefaultProtocols() []string {
+func SupportedAPISchemas() []string {
 	return []string{APIChatCompletions, APIResponses, APIMessages, APIInteractions}
 }
 
-func DefaultEndpoint(apiType string) string {
-	switch apiType {
+func DefaultEndpoint(apiSchema string) string {
+	switch apiSchema {
 	case APIResponses:
 		return "/v1/responses"
 	case APIMessages:
@@ -36,16 +36,16 @@ func DefaultEndpoint(apiType string) string {
 }
 
 func DefaultAPISchema() APISchema {
-	out := make(APISchema, len(DefaultProtocols()))
-	for _, name := range DefaultProtocols() {
+	out := make(APISchema, len(SupportedAPISchemas()))
+	for _, name := range SupportedAPISchemas() {
 		out[name] = APISchemaEntry{Enabled: true, Endpoint: DefaultEndpoint(name)}
 	}
 	return out
 }
 
-func (s APISchema) Protocols() []string {
+func (s APISchema) Enabled() []string {
 	out := make([]string, 0, len(s))
-	for _, name := range DefaultProtocols() {
+	for _, name := range SupportedAPISchemas() {
 		if entry, ok := s[name]; ok && entry.Enabled {
 			out = append(out, name)
 		}
@@ -60,8 +60,8 @@ func normalizeAPISchema(in APISchema) (APISchema, error) {
 	out := make(APISchema, len(in))
 	enabled := 0
 	for name, entry := range in {
-		if !IsSupportedAPIType(name) {
-			return nil, fmt.Errorf("%w: unknown protocol %q in api_schema", ErrInvalid, name)
+		if !IsSupportedAPISchema(name) {
+			return nil, fmt.Errorf("%w: unknown api_schema %q", ErrInvalid, name)
 		}
 		endpoint := strings.TrimSpace(entry.Endpoint)
 		if endpoint != "" && !strings.HasPrefix(endpoint, "/") {
@@ -73,7 +73,7 @@ func normalizeAPISchema(in APISchema) (APISchema, error) {
 		out[name] = APISchemaEntry{Enabled: entry.Enabled, Endpoint: endpoint}
 	}
 	if enabled == 0 {
-		return nil, fmt.Errorf("%w: api_schema must enable at least one protocol", ErrInvalid)
+		return nil, fmt.Errorf("%w: api_schema must enable at least one entry", ErrInvalid)
 	}
 	return out, nil
 }
@@ -83,8 +83,8 @@ func ResolveAPISchema(model, provider APISchema) APISchema {
 	if len(support) == 0 {
 		support = provider
 	}
-	out := make(APISchema, len(DefaultProtocols()))
-	for _, name := range DefaultProtocols() {
+	out := make(APISchema, len(SupportedAPISchemas()))
+	for _, name := range SupportedAPISchemas() {
 		enabled := true
 		if len(support) > 0 {
 			declared, ok := support[name]
@@ -114,8 +114,8 @@ func ResolveAPISchema(model, provider APISchema) APISchema {
 	return out
 }
 
-func ChooseUpstreamAPIType(schema APISchema, inbound string) string {
-	supported := schema.Protocols()
+func ChooseUpstreamAPISchema(schema APISchema, inbound string) string {
+	supported := schema.Enabled()
 	if len(supported) == 0 {
 		return APIChatCompletions
 	}
@@ -391,7 +391,7 @@ func (s *Store) ProviderCredentials(ctx context.Context, providerID string) (Pro
 	return p, creds, nil
 }
 
-func (s *Store) ResolveTarget(ctx context.Context, targetID, inboundAPIType string) (RuntimeTarget, error) {
+func (s *Store) ResolveTarget(ctx context.Context, targetID, inboundAPISchema string) (RuntimeTarget, error) {
 	var t RuntimeTarget
 	var ct, proxyCT string
 	var headers []byte
@@ -447,8 +447,8 @@ WHERE t.id=$1 AND t.enabled=TRUE AND p.enabled=TRUE
 		t.UpstreamModel = modelID
 	}
 	schema := ResolveAPISchema(decodeAPISchema(modelSchemaRaw), decodeAPISchema(providerSchemaRaw))
-	t.APIType = ChooseUpstreamAPIType(schema, inboundAPIType)
-	t.Endpoint = schema[t.APIType].Endpoint
+	t.APISchema = ChooseUpstreamAPISchema(schema, inboundAPISchema)
+	t.Endpoint = schema[t.APISchema].Endpoint
 	return t, nil
 }
 

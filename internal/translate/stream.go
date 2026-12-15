@@ -11,9 +11,9 @@ import (
 )
 
 type StreamConverter struct {
-	UpstreamAPI   string
-	DownstreamAPI string
-	Model         string
+	UpstreamAPISchema   string
+	DownstreamAPISchema string
+	Model               string
 
 	id      string
 	created int64
@@ -44,10 +44,10 @@ type StreamConverter struct {
 	interactOpenSteps   map[int]bool
 }
 
-func NewStreamConverter(upstreamAPI, downstreamAPI, model string) *StreamConverter {
+func NewStreamConverter(upstreamAPISchema, downstreamAPISchema, model string) *StreamConverter {
 	return &StreamConverter{
-		UpstreamAPI:         upstreamAPI,
-		DownstreamAPI:       downstreamAPI,
+		UpstreamAPISchema:   upstreamAPISchema,
+		DownstreamAPISchema: downstreamAPISchema,
 		Model:               model,
 		created:             time.Now().Unix(),
 		tools:               map[int]*ToolCall{},
@@ -69,7 +69,7 @@ func (c *StreamConverter) Feed(ev sse.Event) ([]sse.Event, error) {
 	if data == "[DONE]" {
 		return c.finalize()
 	}
-	switch c.UpstreamAPI {
+	switch c.UpstreamAPISchema {
 	case APIChat:
 		return c.feedChat(data)
 	case APIResponses:
@@ -79,7 +79,7 @@ func (c *StreamConverter) Feed(ev sse.Event) ([]sse.Event, error) {
 	case APIInteractions:
 		return c.feedInteractions(ev.Event, data)
 	default:
-		return nil, fmt.Errorf("unsupported upstream API type %q", c.UpstreamAPI)
+		return nil, fmt.Errorf("unsupported upstream api_schema %q", c.UpstreamAPISchema)
 	}
 }
 
@@ -509,7 +509,7 @@ func (c *StreamConverter) hydrateFromResponseObject(resp map[string]any) {
 
 func (c *StreamConverter) textDelta(s string) ([]sse.Event, error) {
 	c.text.WriteString(s)
-	switch c.DownstreamAPI {
+	switch c.DownstreamAPISchema {
 	case APIChat:
 		return c.chatChunk(map[string]any{"role": "assistant", "content": s}, nil)
 	case APIMessages:
@@ -591,7 +591,7 @@ func (c *StreamConverter) toolStart(idx int, id, name string) ([]sse.Event, erro
 		return nil, nil
 	}
 	c.tools[idx] = &ToolCall{ID: id, Type: "function", Name: name}
-	switch c.DownstreamAPI {
+	switch c.DownstreamAPISchema {
 	case APIChat:
 		return c.chatChunk(map[string]any{
 			"role": "assistant",
@@ -664,7 +664,7 @@ func (c *StreamConverter) toolArgs(idx int, args string) ([]sse.Event, error) {
 		c.tools[idx] = t
 	}
 	t.Arguments += args
-	switch c.DownstreamAPI {
+	switch c.DownstreamAPISchema {
 	case APIChat:
 		return c.chatChunk(map[string]any{
 			"tool_calls": []map[string]any{{
@@ -778,7 +778,7 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 	}
 	c.finalized = true
 	out := []sse.Event{}
-	switch c.DownstreamAPI {
+	switch c.DownstreamAPISchema {
 	case APIChat:
 		if !c.started {
 			evs, err := c.chatChunk(map[string]any{"role": "assistant", "content": ""}, nil)

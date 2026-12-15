@@ -60,10 +60,10 @@ export default {
     showApiKey: 'Show API Key',
     hideApiKey: 'Hide API Key'
   },
-  protocols: {
-    title: 'Upstream protocols',
-    description: 'Protocols this upstream supports; empty Endpoint uses the default.',
-    endpointAria: '{protocol} Endpoint'
+  apiSchemas: {
+    title: 'Upstream API schemas',
+    description: 'API schemas this upstream supports; empty Endpoint uses the default.',
+    endpointAria: '{apiSchema} Endpoint'
   },
   request: {
     timeout: 'Request timeout (ms)',
@@ -231,7 +231,7 @@ export default {
     nameRequired: 'Name is required',
     baseUrlRequired: 'Base URL is required',
     baseUrlScheme: 'Base URL must start with http:// or https://',
-    protocolsRequired: 'Enable at least one upstream protocol',
+    apiSchemasRequired: 'Enable at least one upstream API schema',
     proxyUrlRequired: 'Proxy URL is required when a proxy is enabled',
     retryCountRange: 'Retry count must be between 0 and 20',
     backoffNonNegative: 'Backoff times cannot be negative',

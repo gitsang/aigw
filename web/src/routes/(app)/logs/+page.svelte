@@ -17,7 +17,7 @@
   import { api, fmtCost, fmtLatency, fmtNumber, fmtTime, fmtTimeOfDay } from '$lib/api';
   import { formatHourMinute } from '$lib/i18n/format.js';
   import { intlLocale, t } from '$lib/i18n/index.svelte.js';
-  import { apiSchemaLabel, API_PROTOCOLS } from '$lib/api-schema.js';
+  import { apiSchemaLabel, API_SCHEMAS } from '$lib/api-schema.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
@@ -87,7 +87,7 @@
     { key: 'time', labelKey: 'logs.table.column.time', width: 140, min: 90 },
     { key: 'routing', labelKey: 'logs.table.column.routing', width: 130, min: 80 },
     { key: 'model', labelKey: 'logs.table.column.model', width: 230, min: 130 },
-    { key: 'protocol', labelKey: 'logs.table.column.protocol', width: 140, min: 90 },
+    { key: 'api_schema', labelKey: 'logs.table.column.apiSchema', width: 140, min: 90 },
     { key: 'caller', labelKey: 'logs.table.column.caller', width: 150, min: 90 },
     { key: 'latency', labelKey: 'logs.table.column.latency', width: 90, min: 70, align: 'right' },
     { key: 'tokens', labelKey: 'logs.table.column.tokens', width: 130, min: 90, align: 'right' },
@@ -99,9 +99,9 @@
   const WIDTHS_STORAGE_KEY = 'aigw_logs_table_columns';
   const MAX_COLUMN_WIDTH = 720;
 
-  const API_TYPE_ITEMS = $derived([
+  const API_SCHEMA_ITEMS = $derived([
     { value: '', label: t('logs.table.allApis') },
-    ...API_PROTOCOLS.map((protocol) => ({ value: protocol.value, label: protocol.label }))
+    ...API_SCHEMAS.map((apiSchema) => ({ value: apiSchema.value, label: apiSchema.label }))
   ]);
 
   const chartConfig = $derived({
@@ -123,7 +123,7 @@
   let loading = $state(false);
   let statsLoading = $state(false);
   let error = $state('');
-  let filters = $state({ search: '', api_type: '', model: '', status: '' });
+  let filters = $state({ search: '', api_schema: '', model: '', status: '' });
   let lastUpdated = $state(null);
   let colWidths = $state({ ...DEFAULT_WIDTHS });
   let drag = null;
@@ -324,7 +324,7 @@
   }
 
   function resetFilters() {
-    filters = { search: '', api_type: '', model: '', status: '' };
+    filters = { search: '', api_schema: '', model: '', status: '' };
     offset = 0;
     loadLogs(activeWindow);
   }
@@ -620,12 +620,12 @@
         />
       </div>
 
-      <Select.Root type="single" bind:value={filters.api_type} items={API_TYPE_ITEMS}>
+      <Select.Root type="single" bind:value={filters.api_schema} items={API_SCHEMA_ITEMS}>
         <Select.Trigger class="w-full">
           <Select.Value placeholder={t('logs.table.allApis')} />
         </Select.Trigger>
         <Select.Content>
-          {#each API_TYPE_ITEMS as option (option.value)}
+          {#each API_SCHEMA_ITEMS as option (option.value)}
             <Select.Item value={option.value} label={option.label}>{option.label}</Select.Item>
           {/each}
         </Select.Content>
@@ -709,7 +709,7 @@
               </Table.Cell>
               <Table.Cell class="overflow-hidden">
                 <div class="flex min-w-0 items-center gap-1">
-                  <StatusBadge tone="info">{apiSchemaLabel(log.api_type) || '—'}</StatusBadge>
+                  <StatusBadge tone="info">{apiSchemaLabel(log.api_schema) || '—'}</StatusBadge>
                   {#if log.stream}
                     <StatusBadge tone="violet">{t('logs.table.stream')}</StatusBadge>
                   {/if}

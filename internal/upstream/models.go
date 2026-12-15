@@ -28,7 +28,7 @@ func (c *Client) ListModels(ctx context.Context, provider store.Provider, apiKey
 	}
 	req.Header.Set("Accept", "application/json")
 	ApplyAuth(req.Header, store.RuntimeTarget{
-		AuthType: provider.AuthType, APIKey: apiKey, APIType: store.APIChatCompletions,
+		AuthType: provider.AuthType, APIKey: apiKey, APISchema: store.APIChatCompletions,
 	})
 	for k, v := range headers {
 		if isSafeHeader(k) {

@@ -349,13 +349,13 @@ func (h *Handler) logs(w http.ResponseWriter, r *http.Request) {
 		status = 0
 	}
 	filter := store.LogFilter{
-		Limit:    limit,
-		Offset:   offset,
-		APIType:  q.Get("api_type"),
-		Model:    q.Get("model"),
-		KeyName:  q.Get("api_key_name"),
-		Provider: q.Get("provider"),
-		Status:   status,
+		Limit:     limit,
+		Offset:    offset,
+		APISchema: q.Get("api_schema"),
+		Model:     q.Get("model"),
+		KeyName:   q.Get("api_key_name"),
+		Provider:  q.Get("provider"),
+		Status:    status,
 		// search carries a CEL expression over request_logs fields (see
 		// internal/logfilter); it is translated into SQL by store.ListLogs.
 		Search: q.Get("search"),

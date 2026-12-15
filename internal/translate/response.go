@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-func ParseResponse(apiType string, body []byte) (Response, error) {
-	switch apiType {
+func ParseResponse(apiSchema string, body []byte) (Response, error) {
+	switch apiSchema {
 	case APIChat:
 		return parseChatResponse(body)
 	case APIResponses:
@@ -18,7 +18,7 @@ func ParseResponse(apiType string, body []byte) (Response, error) {
 	case APIInteractions:
 		return parseInteractionsResponse(body)
 	default:
-		return Response{}, fmt.Errorf("unsupported API type %q", apiType)
+		return Response{}, fmt.Errorf("unsupported api_schema %q", apiSchema)
 	}
 }
 
@@ -246,9 +246,9 @@ func upstreamStopReason(finish string) string {
 	}
 }
 
-func BuildResponse(apiType string, r Response, requestedModel string) ([]byte, error) {
+func BuildResponse(apiSchema string, r Response, requestedModel string) ([]byte, error) {
 	if r.ID == "" {
-		r.ID = randomID(apiType)
+		r.ID = randomID(apiSchema)
 	}
 	if r.Created == 0 {
 		r.Created = time.Now().Unix()
@@ -257,7 +257,7 @@ func BuildResponse(apiType string, r Response, requestedModel string) ([]byte, e
 	if model == "" {
 		model = r.Model
 	}
-	switch apiType {
+	switch apiSchema {
 	case APIChat:
 		return buildChatResponse(r, model)
 	case APIResponses:
@@ -267,7 +267,7 @@ func BuildResponse(apiType string, r Response, requestedModel string) ([]byte, e
 	case APIInteractions:
 		return buildInteractionsResponse(r, model)
 	default:
-		return nil, fmt.Errorf("unsupported API type %q", apiType)
+		return nil, fmt.Errorf("unsupported api_schema %q", apiSchema)
 	}
 }
 
@@ -429,9 +429,9 @@ func totalTokens(u Usage) int {
 	return u.PromptTokens + u.CompletionTokens
 }
 
-func responseID(id, apiType string) string {
+func responseID(id, apiSchema string) string {
 	prefix := "chatcmpl-"
-	switch apiType {
+	switch apiSchema {
 	case APIResponses:
 		prefix = "resp_"
 	case APIMessages:

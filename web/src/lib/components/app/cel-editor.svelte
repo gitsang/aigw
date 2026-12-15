@@ -83,7 +83,7 @@
     const names =
       env === 'logs'
         ? [
-            'model', 'upstream_model', 'provider', 'routing', 'api_key', 'api_type',
+            'model', 'upstream_model', 'provider', 'routing', 'api_key', 'api_schema',
             'request_id', 'client_ip', 'error', 'status', 'stream', 'fallback', 'latency_ms',
             'prompt_tokens', 'completion_tokens', 'total_tokens', 'attempt_count', 'cost', 'time'
           ]

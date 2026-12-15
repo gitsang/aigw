@@ -15,7 +15,7 @@ export default {
     modelId: 'Model ID',
     source: 'Source',
     providerName: 'Provider / name',
-    protocol: 'Protocol',
+    apiSchema: 'API Schema',
     context: 'Context',
     price: 'Price / 1M',
     status: 'Status',
