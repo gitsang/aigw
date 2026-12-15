@@ -4,6 +4,7 @@ package domain
 type Repositories struct {
 	MigrationTaskRepository MigrationTaskRepository
 	SchemaVersionRepository SchemaVersionRepository
+	SchemaRepository        SchemaRepository
 }
 
 func (s *Repositories) MigrationTask() MigrationTaskRepository {
@@ -12,4 +13,8 @@ func (s *Repositories) MigrationTask() MigrationTaskRepository {
 
 func (s *Repositories) SchemaVersion() SchemaVersionRepository {
 	return s.SchemaVersionRepository
+}
+
+func (s *Repositories) Schema() SchemaRepository {
+	return s.SchemaRepository
 }

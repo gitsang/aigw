@@ -71,7 +71,10 @@ func WithLock(l lock.DistributedLock) Option {
 func New(options ...Option) *Migrator {
 	i := &Migrator{
 		logger: slog.Default(),
-		tasks:  []Task{},
+		tasks: []Task{
+			baselineSchemaTask,
+			recordVersionTask, // Must Stay Last
+		},
 	}
 	for _, apply := range options {
 		if apply != nil {
@@ -147,6 +150,8 @@ func validateRepositories(repositories *domain.Repositories) error {
 		return fmt.Errorf("migrate task repository is required")
 	case repositories.SchemaVersion() == nil:
 		return fmt.Errorf("schema version repository is required")
+	case repositories.Schema() == nil:
+		return fmt.Errorf("schema repository is required")
 	}
 	return nil
 }

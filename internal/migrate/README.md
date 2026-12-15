@@ -2,6 +2,9 @@
 
 migrate 包用于存放数据迁移脚本和迁移任务。
 
+当前任务：`baseline_schema`（完整的累计 schema，幂等）与 `record_version`（必须排在最后）。
+新增 schema 变更时新增一个 `migrate_*.go` 任务，不要再往 `baseline_schema.sql` 里追加。
+
 ## 命名规范
 
 代码文件命名按照：迁移任务使用 `migrate_` 前缀。

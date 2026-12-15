@@ -38,7 +38,17 @@ func NewMigrationRepositories(ctx context.Context, s *Store) (*domain.Repositori
 	return &domain.Repositories{
 		MigrationTaskRepository: &migrationTaskRepository{pool: s.pool},
 		SchemaVersionRepository: &schemaVersionRepository{pool: s.pool},
+		SchemaRepository:        &schemaRepository{pool: s.pool},
 	}, nil
+}
+
+type schemaRepository struct {
+	pool *pgxpool.Pool
+}
+
+func (r *schemaRepository) ExecSQL(ctx context.Context, script string) error {
+	_, err := r.pool.Exec(ctx, script, pgx.QueryExecModeSimpleProtocol)
+	return err
 }
 
 type migrationTaskRepository struct {
