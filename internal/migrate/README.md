@@ -1,0 +1,19 @@
+# Migrate
+
+migrate 包用于存放数据迁移脚本和迁移任务。
+
+## 命名规范
+
+代码文件命名按照：迁移任务使用 `migrate_` 前缀。
+
+## 选主
+
+集群模式下只会有一个执行迁移的实例，避免并发处理产生冲突。
+
+## 版本升级路线
+
+migrate 任务结束后将在 version 数据库写入版本号。
+
+`MigrationFloor` 表示升级到此版本最少需要升级的版本号。
+
+通常不需要更新 `MigrationFloor`，只有在 migrate 任务有变更（新增/删除）时，才将 `MigrationFloor` 更新为上一个 Release 版本号。

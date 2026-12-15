@@ -1,5 +1,6 @@
 FROM golang:1.27-alpine AS go-builder
 ARG GOPROXY=https://goproxy.cn,direct
+ARG VERSION=dev
 ENV GOPROXY=${GOPROXY}
 RUN apk add --no-cache ca-certificates git
 WORKDIR /src
@@ -11,7 +12,7 @@ COPY internal/ ./internal/
 COPY pkg/ ./pkg/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aigw ./cmd/aigw
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X github.com/gitsang/aigw/internal/version.Version=${VERSION}" -o /out/aigw ./cmd/aigw
 
 FROM golang:1.27-alpine AS cells-builder
 ARG GOPROXY=https://goproxy.cn,direct

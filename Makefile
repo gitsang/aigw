@@ -4,6 +4,9 @@ NPM ?= npm
 BIN_DIR := bin
 BINARY := $(BIN_DIR)/aigw
 WEB_DIR := web
+# Build version stamped into the binary; mirrors `git describe` so a build
+# from a tag is comparable by the migration upgrade-path check.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .PHONY: all build web web-install web-check web-dev run dev fmt vet lint clean container help
 
@@ -31,7 +34,7 @@ web: web-install
 
 build: web
 	mkdir -p $(BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w" -o $(BINARY) ./cmd/aigw
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w -X github.com/gitsang/aigw/internal/version.Version=$(VERSION)" -o $(BINARY) ./cmd/aigw
 
 fmt:
 	$(GO) fmt ./...

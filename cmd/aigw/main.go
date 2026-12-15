@@ -10,6 +10,8 @@ import (
 
 	"github.com/gitsang/aigw/internal/config"
 	"github.com/gitsang/aigw/internal/crypto"
+	"github.com/gitsang/aigw/internal/lock"
+	"github.com/gitsang/aigw/internal/migrate"
 	"github.com/gitsang/aigw/internal/server"
 	"github.com/gitsang/aigw/internal/store"
 )
@@ -44,15 +46,27 @@ func main() {
 		os.Exit(1)
 	}
 	defer st.Close()
+	repos, err := store.NewMigrationRepositories(ctx, st)
+	if err != nil {
+		log.Error("initialize migration repositories", "error", err)
+		os.Exit(1)
+	}
+	migrator := migrate.New(
+		migrate.WithLogHandler(log.Handler()),
+		migrate.WithRepositories(repos),
+		migrate.WithLock(lock.NewPostgres(st.Pool())),
+	)
 	if cfg.Database.Migrate {
-		if err := st.Migrate(ctx); err != nil {
+		if err := migrator.Migrate(ctx); err != nil {
 			log.Error("migrate database", "error", err)
 			os.Exit(1)
 		}
 		log.Info("database schema is up to date")
+	} else {
+		log.Warn("database migrations skipped: database.migrate is disabled")
 	}
 
-	srv := server.New(cfg, st, log)
+	srv := server.New(cfg, st, log, repos)
 	if err := srv.ListenAndServe(ctx); err != nil {
 		log.Error("http server", "error", err)
 		os.Exit(1)

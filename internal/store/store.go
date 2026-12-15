@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,9 +17,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-//go:embed schema.sql
-var schemaFS embed.FS
 
 var (
 	ErrNotFound = errors.New("not found")
@@ -129,16 +125,8 @@ func New(ctx context.Context, databaseURL string, maxConns, minConns int32, secr
 
 func (s *Store) Close() { s.pool.Close() }
 
-func (s *Store) Migrate(ctx context.Context) error {
-	schema, err := schemaFS.ReadFile("schema.sql")
-	if err != nil {
-		return err
-	}
-	if _, err := s.pool.Exec(ctx, string(schema), pgx.QueryExecModeSimpleProtocol); err != nil {
-		return fmt.Errorf("run schema migration: %w", err)
-	}
-	return nil
-}
+// Pool exposes the underlying connection pool, used by the migration executor.
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
 func hashKey(key string) string {
 	sum := sha256.Sum256([]byte(key))

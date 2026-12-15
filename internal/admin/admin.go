@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gitsang/aigw/internal/domain"
+	"github.com/gitsang/aigw/internal/migrate"
 	"github.com/gitsang/aigw/internal/store"
 	"github.com/gitsang/aigw/internal/upstream"
+	"github.com/gitsang/aigw/internal/version"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -21,10 +24,11 @@ type Handler struct {
 	log       *slog.Logger
 	token     string
 	modelsDev priceCatalog
+	repos     *domain.Repositories
 }
 
-func New(st *store.Store, token string, log *slog.Logger, catalog priceCatalog) *Handler {
-	return &Handler{store: st, token: token, log: log, modelsDev: catalog}
+func New(st *store.Store, token string, log *slog.Logger, catalog priceCatalog, repos *domain.Repositories) *Handler {
+	return &Handler{store: st, token: token, log: log, modelsDev: catalog, repos: repos}
 }
 
 func (h *Handler) Routes(r chi.Router) {
@@ -74,6 +78,11 @@ func (h *Handler) Routes(r chi.Router) {
 				r.Put("/", h.updateKey)
 				r.Delete("/", h.deleteKey)
 			})
+		})
+		r.Route("/migrations", func(r chi.Router) {
+			r.Get("/", h.listMigrations)
+			r.Get("/version", h.migrationVersion)
+			r.Delete("/{taskID}", h.deleteMigrationRecord)
 		})
 	})
 }
@@ -576,6 +585,82 @@ func (h *Handler) discoverProviderModels(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"discovered": len(models), "models": items})
+}
+
+type migrationRecord struct {
+	TaskID      string     `json:"task_id"`
+	Status      string     `json:"status"`
+	Version     string     `json:"version"`
+	StartedAt   *time.Time `json:"started_at"`
+	CompletedAt *time.Time `json:"completed_at"`
+	Error       string     `json:"error"`
+}
+
+func (h *Handler) listMigrations(w http.ResponseWriter, r *http.Request) {
+	if h.repos == nil {
+		writeError(w, http.StatusInternalServerError, "migrations are not configured")
+		return
+	}
+	recs, err := h.repos.MigrationTask().List(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	items := make([]migrationRecord, 0, len(recs))
+	for _, rec := range recs {
+		status := "failed"
+		if rec.Complete {
+			status = "success"
+		}
+		completed := rec.CompletedTime
+		items = append(items, migrationRecord{
+			TaskID:      rec.Task,
+			Status:      status,
+			Version:     rec.Version,
+			CompletedAt: &completed,
+		})
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (h *Handler) migrationVersion(w http.ResponseWriter, r *http.Request) {
+	if h.repos == nil {
+		writeError(w, http.StatusInternalServerError, "migrations are not configured")
+		return
+	}
+	rec, ok, err := h.repos.SchemaVersion().Get(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := map[string]any{
+		"version":     version.Version,
+		"schema":      "",
+		"migrated_at": nil,
+		"floor":       migrate.MigrationFloor,
+	}
+	if ok {
+		out["schema"] = rec.Schema
+		out["migrated_at"] = rec.MigratedAt
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) deleteMigrationRecord(w http.ResponseWriter, r *http.Request) {
+	taskID := strings.TrimSpace(chi.URLParam(r, "taskID"))
+	if taskID == "" {
+		writeError(w, http.StatusBadRequest, "task_id is required")
+		return
+	}
+	if h.repos == nil {
+		writeError(w, http.StatusInternalServerError, "migrations are not configured")
+		return
+	}
+	if err := h.repos.MigrationTask().Delete(r.Context(), taskID); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {

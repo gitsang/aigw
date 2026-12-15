@@ -15,6 +15,7 @@ import (
 	"github.com/gitsang/aigw/internal/admin"
 	"github.com/gitsang/aigw/internal/app"
 	"github.com/gitsang/aigw/internal/config"
+	"github.com/gitsang/aigw/internal/domain"
 	"github.com/gitsang/aigw/internal/lsp"
 	"github.com/gitsang/aigw/internal/modelsdev"
 	"github.com/gitsang/aigw/internal/store"
@@ -31,7 +32,7 @@ type Server struct {
 	catalog *modelsdev.Client
 }
 
-func New(cfg config.Config, st *store.Store, log *slog.Logger) *Server {
+func New(cfg config.Config, st *store.Store, log *slog.Logger, repos *domain.Repositories) *Server {
 	var catalog *modelsdev.Client
 	if strings.TrimSpace(cfg.ModelsDev.URL) != "" {
 		catalog = modelsdev.NewClient(cfg.ModelsDev.URL, cfg.ModelsDev.TTL)
@@ -39,7 +40,7 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) *Server {
 	return &Server{
 		cfg: cfg, log: log, store: st, catalog: catalog,
 		gateway: app.New(cfg, st, log),
-		admin:   admin.New(st, cfg.Server.AdminToken, log, catalog),
+		admin:   admin.New(st, cfg.Server.AdminToken, log, catalog, repos),
 	}
 }
 
