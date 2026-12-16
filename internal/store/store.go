@@ -826,7 +826,11 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 	return out, total, rows.Err()
 }
 
-func (s *Store) GetStats(ctx context.Context, window StatsWindow) (Stats, error) {
+// GetStats aggregates request_logs over window. search is an optional CEL
+// expression over request_logs fields (see internal/logfilter) applied to
+// every aggregation, so the stats describe the same rows the logs page would
+// list for that filter.
+func (s *Store) GetStats(ctx context.Context, window StatsWindow, search string) (Stats, error) {
 	st := Stats{
 		RequestsByAPI:   map[string]int64{},
 		RequestsByModel: map[string]int64{},
@@ -837,12 +841,27 @@ func (s *Store) GetStats(ctx context.Context, window StatsWindow) (Stats, error)
 	}
 	granularity := seriesBucket(window, time.Now())
 	st.SeriesGranularity = granularity
-	const where = `created_at >= $1 AND ($2::timestamptz IS NULL OR created_at <= $2)`
+	where := []string{}
+	args := []any{}
+	// The CEL filter's placeholders start at $1, so it must be applied before
+	// the window bounds append their arguments.
+	if strings.TrimSpace(search) != "" {
+		sel, err := logfilter.Compile(search)
+		if err != nil {
+			return st, fmt.Errorf("%w: %s", ErrInvalid, err)
+		}
+		where = append(where, sel.Clause)
+		args = append(args, sel.Args...)
+	}
+	args = append(args, window.From)
+	where = append(where, fmt.Sprintf("created_at >= $%d", len(args)))
 	var toArg any
 	if window.To != nil {
 		toArg = *window.To
 	}
-	args := []any{window.From, toArg}
+	args = append(args, toArg)
+	where = append(where, fmt.Sprintf("($%d::timestamptz IS NULL OR created_at <= $%d)", len(args), len(args)))
+	whereSQL := strings.Join(where, " AND ")
 	err := s.pool.QueryRow(ctx, `
 SELECT COUNT(*),
        COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 400),
@@ -853,14 +872,14 @@ SELECT COUNT(*),
        COALESCE(SUM(prompt_tokens),0)::bigint,
        COALESCE(SUM(completion_tokens),0)::bigint,
        COALESCE(SUM(cost),0)::float8
-FROM request_logs WHERE `+where, args...).Scan(
+FROM request_logs WHERE `+whereSQL, args...).Scan(
 		&st.TotalRequests, &st.SuccessRequests, &st.FailedRequests, &st.AvgLatencyMS,
 		&st.P95LatencyMS, &st.TotalTokens, &st.PromptTokens, &st.CompletionTokens, &st.TotalCost)
 	if err != nil {
 		return st, err
 	}
 	rows, err := s.pool.Query(ctx, `
-SELECT api_schema, COUNT(*) FROM request_logs WHERE `+where+`
+SELECT api_schema, COUNT(*) FROM request_logs WHERE `+whereSQL+`
 GROUP BY api_schema`, args...)
 	if err != nil {
 		return st, err
@@ -877,7 +896,7 @@ GROUP BY api_schema`, args...)
 	rows.Close()
 
 	rows, err = s.pool.Query(ctx, `
-SELECT model, COUNT(*) FROM request_logs WHERE `+where+`
+SELECT model, COUNT(*) FROM request_logs WHERE `+whereSQL+`
 GROUP BY model ORDER BY COUNT(*) DESC LIMIT 10`, args...)
 	if err != nil {
 		return st, err
@@ -896,7 +915,7 @@ GROUP BY model ORDER BY COUNT(*) DESC LIMIT 10`, args...)
 	rows, err = s.pool.Query(ctx, `
 SELECT date_trunc('`+granularity+`', created_at) AS bucket, COUNT(*),
        COALESCE(SUM(total_tokens),0)::bigint, COALESCE(SUM(cost),0)::float8
-FROM request_logs WHERE `+where+`
+FROM request_logs WHERE `+whereSQL+`
 GROUP BY bucket ORDER BY bucket ASC`, args...)
 	if err != nil {
 		return st, err

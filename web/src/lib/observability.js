@@ -65,14 +65,20 @@ export function windowParams(win) {
   return q;
 }
 
-export function fetchStats(win) {
-  return api(`/api/admin/stats?${windowParams(win)}`);
+// search is an optional CEL expression over request_logs fields; both the logs
+// and stats endpoints translate it server-side.
+export function fetchStats(win, search = '') {
+  const q = windowParams(win);
+  const expr = search.trim();
+  if (expr) q.set('search', expr);
+  return api(`/api/admin/stats?${q}`);
 }
 
-export function logsQuery(win, { limit, offset, filters = {} }) {
+export function logsQuery(win, { limit, offset, search = '' }) {
   const q = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   for (const [key, value] of windowParams(win)) q.set(key, value);
-  for (const [key, value] of Object.entries(filters)) if (value) q.set(key, value);
+  const expr = search.trim();
+  if (expr) q.set('search', expr);
   return q;
 }
 

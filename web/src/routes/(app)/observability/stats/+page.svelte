@@ -30,6 +30,7 @@
   import { Alert, AlertDescription } from '$lib/components/ui/alert/index.js';
 
   import PageHeader from '$lib/components/app/page-header.svelte';
+  import CelEditor from '$lib/components/app/cel-editor.svelte';
   import StatCard from '$lib/components/app/stat-card.svelte';
   import StatusBadge from '$lib/components/app/status-badge.svelte';
   import RangePicker from '$lib/components/app/range-picker.svelte';
@@ -45,6 +46,10 @@
   let loading = $state(false);
   let error = $state('');
   let lastUpdated = $state(null);
+  // search is what the user is typing; appliedSearch is the CEL expression
+  // baked into the last request (applied on submit / reset, not per keystroke).
+  let search = $state('');
+  let appliedSearch = $state('');
 
   const successRate = $derived(
     stats?.total_requests
@@ -69,11 +74,11 @@
   const apiRows = $derived(Object.entries(stats?.requests_by_api || {}));
   const maxModel = $derived(Math.max(1, ...modelRows.map(([, count]) => count)));
 
-  async function loadStats(win) {
+  async function loadStats(win, expr = appliedSearch) {
     loading = true;
     error = '';
     try {
-      stats = await fetchStats(win);
+      stats = await fetchStats(win, expr);
       lastUpdated = new Date();
     } catch (e) {
       error = e.message;
@@ -90,6 +95,18 @@
 
   async function refresh() {
     await applyWindow(resolveWindow(range, customRange));
+  }
+
+  function applyFilters(event) {
+    event?.preventDefault?.();
+    appliedSearch = search;
+    refresh();
+  }
+
+  function resetFilters() {
+    search = '';
+    appliedSearch = '';
+    refresh();
   }
 
   onMount(() => {
@@ -131,6 +148,24 @@
     {t('common.action.refresh')}
   </Button>
 </PageHeader>
+
+<form
+  class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-start"
+  onsubmit={applyFilters}
+>
+  <div title={t('logs.table.searchHint')}>
+    <CelEditor
+      id="stats-search"
+      env="logs"
+      bind:value={search}
+      placeholder={t('logs.table.searchPlaceholder')}
+    />
+  </div>
+  <Button type="submit" disabled={loading}>{t('common.action.search')}</Button>
+  <Button type="button" variant="ghost" onclick={resetFilters}>
+    {t('common.action.reset')}
+  </Button>
+</form>
 
 {#if error}
   <Alert variant="destructive">

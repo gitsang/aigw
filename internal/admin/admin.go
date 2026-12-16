@@ -442,7 +442,9 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 	if window.From.IsZero() {
 		window.From = statsRangeStart(q.Get("range"), time.Now())
 	}
-	stats, err := h.store.GetStats(r.Context(), window)
+	// search carries a CEL expression over request_logs fields, the same one
+	// the logs page uses (see internal/logfilter).
+	stats, err := h.store.GetStats(r.Context(), window, q.Get("search"))
 	if err != nil {
 		h.fail(w, err)
 		return

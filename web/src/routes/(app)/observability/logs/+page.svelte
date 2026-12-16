@@ -10,18 +10,11 @@
 
   import { fmtCost, fmtLatency, fmtNumber, fmtTime, fmtTimeOfDay } from '$lib/api';
   import { t } from '$lib/i18n/index.svelte.js';
-  import {
-    apiSchemaKind,
-    apiSchemaLabel,
-    API_SCHEMAS,
-    ensureAPISchemas
-  } from '$lib/api-schema.svelte.js';
+  import { apiSchemaKind, apiSchemaLabel, ensureAPISchemas } from '$lib/api-schema.svelte.js';
   import { DEFAULT_RANGE, REFRESH_INTERVAL_MS, fetchLogs, resolveWindow } from '$lib/observability.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
-  import { Input } from '$lib/components/ui/input/index.js';
   import * as Table from '$lib/components/ui/table/index.js';
-  import * as Select from '$lib/components/ui/select/index.js';
   import * as Empty from '$lib/components/ui/empty/index.js';
   import { Skeleton } from '$lib/components/ui/skeleton/index.js';
   import { Alert, AlertDescription } from '$lib/components/ui/alert/index.js';
@@ -47,11 +40,6 @@
   const WIDTHS_STORAGE_KEY = 'aigw_logs_table_columns';
   const MAX_COLUMN_WIDTH = 720;
 
-  const API_SCHEMA_ITEMS = $derived([
-    { value: '', label: t('logs.table.allApis') },
-    ...API_SCHEMAS.map((apiSchema) => ({ value: apiSchema.value, label: apiSchema.label }))
-  ]);
-
   let range = $state(DEFAULT_RANGE);
   let customRange = $state(null);
   let activeWindow = $state(null);
@@ -61,7 +49,7 @@
   let offset = $state(0);
   let loading = $state(false);
   let error = $state('');
-  let filters = $state({ search: '', api_schema: '', model: '', status: '' });
+  let search = $state('');
   let lastUpdated = $state(null);
   let colWidths = $state({ ...DEFAULT_WIDTHS });
   let drag = null;
@@ -142,7 +130,7 @@
     loading = true;
     error = '';
     try {
-      const data = await fetchLogs(win, { limit, offset, filters });
+      const data = await fetchLogs(win, { limit, offset, search });
       logs = data.items || [];
       total = data.total || 0;
       lastUpdated = new Date();
@@ -175,7 +163,7 @@
   }
 
   function resetFilters() {
-    filters = { search: '', api_schema: '', model: '', status: '' };
+    search = '';
     offset = 0;
     reload();
   }
@@ -258,31 +246,17 @@
     </div>
 
     <form
-      class="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(200px,1.6fr)_minmax(150px,1fr)_minmax(120px,1fr)_auto_auto]"
+      class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-start"
       onsubmit={applyFilters}
     >
       <div title={t('logs.table.searchHint')}>
         <CelEditor
           id="logs-search"
           env="logs"
-          bind:value={filters.search}
+          bind:value={search}
           placeholder={t('logs.table.searchPlaceholder')}
         />
       </div>
-
-      <Select.Root type="single" bind:value={filters.api_schema} items={API_SCHEMA_ITEMS}>
-        <Select.Trigger class="w-full">
-          <Select.Value placeholder={t('logs.table.allApis')} />
-        </Select.Trigger>
-        <Select.Content>
-          {#each API_SCHEMA_ITEMS as option (option.value)}
-            <Select.Item value={option.value} label={option.label}>{option.label}</Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
-
-      <Input placeholder="model" bind:value={filters.model} />
-
       <Button type="submit" disabled={loading}>{t('common.action.search')}</Button>
       <Button type="button" variant="ghost" onclick={resetFilters}>
         {t('common.action.reset')}

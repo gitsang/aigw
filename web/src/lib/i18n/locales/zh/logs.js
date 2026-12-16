@@ -3,7 +3,7 @@ export default {
     stats: {
       title: '统计 · aigw',
       heading: '统计',
-      description: '所选时间窗口内的请求量、Token 用量、成本与延迟。'
+      description: '所选时间窗口内的请求量、Token 用量、成本与延迟，支持 CEL 过滤。'
     },
     logs: {
       title: '日志 · aigw',
@@ -67,7 +67,6 @@ export default {
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint:
       '基于 CEL 的日志过滤：model、upstream_model、provider、routing、api_key、api_schema、status、latency_ms、cost、time 等字段',
-    allApis: '全部 API Schema',
     audioSeconds: '{value} 秒音频',
     audioCharacters: '{value} 音频字符',
     column: {

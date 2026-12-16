@@ -4,7 +4,7 @@ export default {
       title: 'Stats · aigw',
       heading: 'Stats',
       description:
-        'Request volume, token usage, cost and latency for the selected time window.'
+        'Request volume, token usage, cost and latency for the selected time window, filtered with CEL.'
     },
     logs: {
       title: 'Logs · aigw',
@@ -70,7 +70,6 @@ export default {
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint:
       'CEL filter over request logs: model, upstream_model, provider, routing, api_key, api_schema, status, latency_ms, cost, time, ...',
-    allApis: 'All API Schemas',
     audioSeconds: '{value} audio seconds',
     audioCharacters: '{value} audio characters',
     column: {
