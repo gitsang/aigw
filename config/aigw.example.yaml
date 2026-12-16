@@ -23,6 +23,9 @@ security:
 gateway:
   request_timeout: 0s
   max_body_bytes: 33554432
+  # Audio requests (transcriptions/speech) carry binary payloads, so they use a
+  # larger limit than text requests.
+  audio_max_body_bytes: 67108864
 
 # Price catalog for the console; empty url disables it.
 modelsdev:

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gitsang/aigw/internal/apischema"
 	"github.com/gitsang/aigw/internal/config"
 	"github.com/gitsang/aigw/internal/router"
 	"github.com/gitsang/aigw/internal/rules"
@@ -47,24 +48,58 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger) *App {
 }
 
 type attemptState struct {
-	target     store.RuntimeTarget
-	reader     *sse.Reader
-	firstEvent *sse.Event
-	parsed     translate.Response
-	usage      translate.Usage
+	target         store.RuntimeTarget
+	reader         *sse.Reader
+	firstEvent     *sse.Event
+	parsed         translate.Response
+	usage          translate.Usage
+	asrResp        translate.ASRResponse
+	ttsResp        translate.TTSResponse
+	ttsStream      io.ReadCloser
+	ttsContentType string
 }
 
-func apiSchemaForPath(path string) string {
-	switch path {
-	case "/v1/responses":
-		return translate.APIResponses
-	case "/v1/messages", "/messages":
-		return translate.APIMessages
-	case "/v1beta/interactions", "/v1/interactions":
-		return translate.APIInteractions
-	default:
-		return translate.APIChat
+// inboundKind resolves the api_schema id to its translation kind.
+func inboundKind(apiSchema string) apischema.Kind {
+	return apischema.MustLookup(apiSchema).Kind
+}
+
+// requestBodyLimit picks the body size cap: audio payloads are binary and get
+// the larger audio_max_body_bytes limit.
+func requestBodyLimit(cfg config.GatewayConfig, kind apischema.Kind) int64 {
+	if kind == apischema.KindLLM {
+		return cfg.MaxBodyBytes
 	}
+	return cfg.AudioMaxBodyBytes
+}
+
+// audioResponseContentType picks the Content-Type for a speech response. The
+// upstream header wins; when it is missing, the inbound response_format names
+// the container, and audio/mpeg is the OpenAI default.
+func audioResponseContentType(apiSchema, upstreamContentType, responseFormat string) string {
+	resp, err := translate.ParseTTSResponse(apiSchema, nil, upstreamContentType, responseFormat)
+	if err != nil {
+		if ct := strings.TrimSpace(upstreamContentType); ct != "" {
+			return ct
+		}
+		return "audio/mpeg"
+	}
+	return resp.ContentType
+}
+
+// isStreamingTTSResponse reports whether the speech body must be forwarded
+// chunk by chunk instead of buffered: either the caller asked for a stream or
+// the upstream response is chunked.
+func isStreamingTTSResponse(streamRequested bool, transferEncoding []string) bool {
+	if streamRequested {
+		return true
+	}
+	for _, enc := range transferEncoding {
+		if strings.EqualFold(enc, "chunked") {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) Gateway(apiSchema string) http.HandlerFunc {
@@ -72,6 +107,7 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 		start := time.Now()
 		requestID := "req_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 		w.Header().Set("X-Request-ID", requestID)
+		kind := inboundKind(apiSchema)
 
 		apiKey, err := a.authenticateAPIKey(r)
 		if err != nil {
@@ -80,33 +116,60 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 		}
 		defer a.store.TouchAPIKey(context.Background(), apiKey.ID)
 
-		r.Body = http.MaxBytesReader(w, r.Body, a.cfg.Gateway.MaxBodyBytes)
+		r.Body = http.MaxBytesReader(w, r.Body, requestBodyLimit(a.cfg.Gateway, kind))
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			writeGatewayError(w, apiSchema, http.StatusRequestEntityTooLarge, "invalid_request_error", "request body is too large or unreadable")
 			return
 		}
 
-		req, err := translate.ParseRequest(apiSchema, body)
-		if err != nil {
-			writeGatewayError(w, apiSchema, http.StatusBadRequest, "invalid_request_error", err.Error())
-			return
+		var (
+			llmReq translate.Request
+			asrReq translate.ASRRequest
+			ttsReq translate.TTSRequest
+			model  string
+			stream bool
+		)
+		switch kind {
+		case apischema.KindASR:
+			asrReq, err = translate.ParseASRRequest(apiSchema, body, r.Header.Get("Content-Type"))
+			if err != nil {
+				writeGatewayError(w, apiSchema, http.StatusBadRequest, "invalid_request_error", err.Error())
+				return
+			}
+			model = asrReq.Model
+		case apischema.KindTTS:
+			ttsReq, err = translate.ParseTTSRequest(apiSchema, body)
+			if err != nil {
+				writeGatewayError(w, apiSchema, http.StatusBadRequest, "invalid_request_error", err.Error())
+				return
+			}
+			model = ttsReq.Model
+			stream = ttsReq.Stream
+		default:
+			llmReq, err = translate.ParseRequest(apiSchema, body)
+			if err != nil {
+				writeGatewayError(w, apiSchema, http.StatusBadRequest, "invalid_request_error", err.Error())
+				return
+			}
+			model = llmReq.Model
+			stream = llmReq.Stream
 		}
-		if strings.TrimSpace(req.Model) == "" {
+		if strings.TrimSpace(model) == "" {
 			writeGatewayError(w, apiSchema, http.StatusBadRequest, "invalid_request_error", "model is required")
 			return
 		}
-		if len(apiKey.AllowedModels) > 0 && !slices.Contains(apiKey.AllowedModels, req.Model) {
+		if len(apiKey.AllowedModels) > 0 && !slices.Contains(apiKey.AllowedModels, model) {
 			writeGatewayError(w, apiSchema, http.StatusForbidden, "model_not_allowed",
-				fmt.Sprintf("API key is not allowed to use model %q", req.Model))
+				fmt.Sprintf("API key is not allowed to use model %q", model))
 			return
 		}
 
-		routing, autoTarget, err := a.resolveRouting(r.Context(), req.Model, apiSchema)
+		routing, autoTarget, err := a.resolveRouting(r.Context(), model, apiSchema)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeGatewayError(w, apiSchema, http.StatusNotFound, "model_not_found",
-					fmt.Sprintf("no routing rule or provider model matched %q", req.Model))
+					fmt.Sprintf("no routing rule or provider model matched %q", model))
 				return
 			}
 			a.log.Error("resolve routing", "error", err)
@@ -125,15 +188,31 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 
 		state := &attemptState{}
 		result := a.runner.Execute(ctx, routing, func(execCtx context.Context, target store.RoutingTarget) router.AttemptOutcome {
-			if autoTarget != nil {
-				return a.attemptResolved(execCtx, req, *autoTarget, state)
+			switch kind {
+			case apischema.KindASR:
+				if autoTarget != nil {
+					return a.attemptASRResolved(execCtx, asrReq, *autoTarget, state)
+				}
+				return a.attemptASR(execCtx, asrReq, apiSchema, target, state)
+			case apischema.KindTTS:
+				if autoTarget != nil {
+					return a.attemptTTSResolved(execCtx, ttsReq, *autoTarget, state)
+				}
+				return a.attemptTTS(execCtx, ttsReq, apiSchema, target, state)
+			default:
+				if autoTarget != nil {
+					return a.attemptResolved(execCtx, llmReq, *autoTarget, state)
+				}
+				return a.attempt(execCtx, llmReq, apiSchema, target, state)
 			}
-			return a.attempt(execCtx, req, apiSchema, target, state)
 		})
+		if state.ttsStream != nil {
+			defer state.ttsStream.Close()
+		}
 
 		logEntry := store.RequestLog{
-			RequestID: requestID, APISchema: apiSchema, Model: req.Model,
-			APIKeyName: apiKey.Name, RoutingName: routing.Name, Stream: req.Stream,
+			RequestID: requestID, APISchema: apiSchema, Model: model,
+			APIKeyName: apiKey.Name, RoutingName: routing.Name, Stream: stream,
 			AttemptCount: len(result.Attempts), FallbackUsed: result.FallbackUsed,
 			ClientIP: clientIP(r),
 		}
@@ -158,15 +237,14 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 				logEntry.UpstreamModel = state.target.UpstreamModel
 			}
 			usage := state.usage
-			if result.Err == nil && req.Stream {
-				usage = state.usage
-			}
 			logEntry.PromptTokens = usage.PromptTokens
 			logEntry.CompletionTokens = usage.CompletionTokens
 			logEntry.TotalTokens = usage.TotalTokens
 			if logEntry.TotalTokens == 0 {
 				logEntry.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 			}
+			logEntry.AudioSeconds = usage.AudioSeconds
+			logEntry.AudioCharacters = usage.Characters
 			logEntry.Cost = calculateCost(state.target, usage)
 			if err := a.store.InsertRequestLog(context.Background(), logEntry); err != nil {
 				a.log.Error("insert request log", "error", err)
@@ -188,11 +266,20 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 			return
 		}
 
-		if req.Stream {
-			status = a.streamResponse(w, r, apiSchema, req, state)
+		switch kind {
+		case apischema.KindASR:
+			status = a.writeASRResponse(w, apiSchema, asrReq, state)
+			return
+		case apischema.KindTTS:
+			status = a.writeTTSResponse(w, apiSchema, ttsReq, state)
 			return
 		}
-		downstream, err := translate.BuildResponse(apiSchema, state.parsed, req.Model)
+
+		if stream {
+			status = a.streamResponse(w, r, apiSchema, llmReq, state)
+			return
+		}
+		downstream, err := translate.BuildResponse(apiSchema, state.parsed, llmReq.Model)
 		if err != nil {
 			status = http.StatusBadGateway
 			writeGatewayError(w, apiSchema, status, "gateway_error", err.Error())
@@ -202,6 +289,66 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(downstream)
+	}
+}
+
+func (a *App) writeASRResponse(w http.ResponseWriter, apiSchema string, req translate.ASRRequest, state *attemptState) int {
+	downstream, contentType, err := translate.BuildASRResponse(apiSchema, state.asrResp, req.ResponseFormat)
+	if err != nil {
+		writeGatewayError(w, apiSchema, http.StatusBadGateway, "gateway_error", err.Error())
+		return http.StatusBadGateway
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(downstream)
+	return http.StatusOK
+}
+
+func (a *App) writeTTSResponse(w http.ResponseWriter, apiSchema string, req translate.TTSRequest, state *attemptState) int {
+	if state.ttsStream != nil {
+		contentType := audioResponseContentType(apiSchema, state.ttsContentType, req.ResponseFormat)
+		return a.streamTTSResponse(w, state.ttsStream, contentType)
+	}
+	body, contentType, err := translate.BuildTTSResponse(apiSchema, state.ttsResp)
+	if err != nil {
+		writeGatewayError(w, apiSchema, http.StatusBadGateway, "gateway_error", err.Error())
+		return http.StatusBadGateway
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+	return http.StatusOK
+}
+
+// streamTTSResponse forwards audio chunks as they arrive and flushes after
+// every write so the caller hears the first bytes without waiting for EOF.
+func (a *App) streamTTSResponse(w http.ResponseWriter, body io.Reader, contentType string) int {
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	buf := make([]byte, 32*1024)
+	for {
+		n, readErr := body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return statusClientClosedRequest
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return http.StatusOK
+			}
+			a.log.Warn("read upstream audio stream", "error", readErr)
+			return http.StatusBadGateway
+		}
 	}
 }
 
@@ -266,12 +413,120 @@ func autoMatchRouting(target store.RuntimeTarget) store.Routing {
 	}
 }
 
-func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPISchema string, target store.RoutingTarget, state *attemptState) router.AttemptOutcome {
+// sendUpstream posts body to the target and maps transport failures and
+// non-2xx statuses to attempt outcomes. A nil response means the attempt
+// failed and the returned outcome is ready for the router.
+func (a *App) sendUpstream(ctx context.Context, runtimeTarget store.RuntimeTarget, body []byte, contentType string) (*http.Response, router.AttemptOutcome) {
+	resp, err := a.upstream.DoWithContentType(ctx, runtimeTarget, body, contentType)
+	if err != nil {
+		if ctx.Err() != nil {
+			// Distinguish a real timeout from the caller hanging up. Mapping
+			// context.Canceled to 504 blamed the gateway/upstream for what was
+			// in fact a closed client connection and sent debugging in circles.
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, router.AttemptOutcome{Retryable: false, StatusCode: http.StatusGatewayTimeout, Err: ctx.Err()}
+			}
+			return nil, router.AttemptOutcome{Retryable: false, StatusCode: statusClientClosedRequest, Err: ctx.Err()}
+		}
+		return nil, router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		resp.Body.Close()
+		err := fmt.Errorf("provider %s returned %d: %s", runtimeTarget.ProviderName, resp.StatusCode, strings.TrimSpace(string(raw)))
+		return nil, router.AttemptOutcome{Retryable: isRetryableStatus(resp.StatusCode), StatusCode: resp.StatusCode, Err: err}
+	}
+	return resp, router.AttemptOutcome{}
+}
+
+func (a *App) resolveAttemptTarget(ctx context.Context, target store.RoutingTarget, inboundAPISchema string) (store.RuntimeTarget, *router.AttemptOutcome) {
 	runtimeTarget, err := a.store.ResolveTarget(ctx, target.ID, inboundAPISchema)
 	if err != nil {
-		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: fmt.Errorf("load target: %w", err)}
+		outcome := router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: fmt.Errorf("load target: %w", err)}
+		return store.RuntimeTarget{}, &outcome
+	}
+	return runtimeTarget, nil
+}
+
+func (a *App) attempt(ctx context.Context, req translate.Request, inboundAPISchema string, target store.RoutingTarget, state *attemptState) router.AttemptOutcome {
+	runtimeTarget, fail := a.resolveAttemptTarget(ctx, target, inboundAPISchema)
+	if fail != nil {
+		return *fail
 	}
 	return a.attemptResolved(ctx, req, runtimeTarget, state)
+}
+
+func (a *App) attemptASR(ctx context.Context, req translate.ASRRequest, inboundAPISchema string, target store.RoutingTarget, state *attemptState) router.AttemptOutcome {
+	runtimeTarget, fail := a.resolveAttemptTarget(ctx, target, inboundAPISchema)
+	if fail != nil {
+		return *fail
+	}
+	return a.attemptASRResolved(ctx, req, runtimeTarget, state)
+}
+
+func (a *App) attemptTTS(ctx context.Context, req translate.TTSRequest, inboundAPISchema string, target store.RoutingTarget, state *attemptState) router.AttemptOutcome {
+	runtimeTarget, fail := a.resolveAttemptTarget(ctx, target, inboundAPISchema)
+	if fail != nil {
+		return *fail
+	}
+	return a.attemptTTSResolved(ctx, req, runtimeTarget, state)
+}
+
+func (a *App) attemptASRResolved(ctx context.Context, req translate.ASRRequest, runtimeTarget store.RuntimeTarget, state *attemptState) router.AttemptOutcome {
+	*state = attemptState{target: runtimeTarget}
+	body, contentType, err := translate.BuildASRRequest(runtimeTarget.APISchema, req, runtimeTarget.UpstreamModel)
+	if err != nil {
+		return router.AttemptOutcome{Retryable: false, StatusCode: http.StatusBadGateway, Err: err}
+	}
+	resp, fail := a.sendUpstream(ctx, runtimeTarget, body, contentType)
+	if resp == nil {
+		return fail
+	}
+	upstreamContentType := resp.Header.Get("Content-Type")
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	resp.Body.Close()
+	if err != nil {
+		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
+	}
+	parsed, err := translate.ParseASRResponse(runtimeTarget.APISchema, raw, upstreamContentType)
+	if err != nil {
+		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
+	}
+	fillASRDurationFromAudio(&parsed, req)
+	state.asrResp = parsed
+	state.usage = parsed.Usage
+	return router.AttemptOutcome{Success: true, StatusCode: http.StatusOK}
+}
+
+func (a *App) attemptTTSResolved(ctx context.Context, req translate.TTSRequest, runtimeTarget store.RuntimeTarget, state *attemptState) router.AttemptOutcome {
+	*state = attemptState{target: runtimeTarget}
+	body, contentType, err := translate.BuildTTSRequest(runtimeTarget.APISchema, req, runtimeTarget.UpstreamModel)
+	if err != nil {
+		return router.AttemptOutcome{Retryable: false, StatusCode: http.StatusBadGateway, Err: err}
+	}
+	resp, fail := a.sendUpstream(ctx, runtimeTarget, body, contentType)
+	if resp == nil {
+		return fail
+	}
+	upstreamContentType := resp.Header.Get("Content-Type")
+	if isStreamingTTSResponse(req.Stream, resp.TransferEncoding) {
+		state.ttsStream = resp.Body
+		state.ttsContentType = upstreamContentType
+		state.usage = req.Usage()
+		return router.AttemptOutcome{Success: true, StatusCode: http.StatusOK}
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	resp.Body.Close()
+	if err != nil {
+		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
+	}
+	parsed, err := translate.ParseTTSResponse(runtimeTarget.APISchema, raw, upstreamContentType, req.ResponseFormat)
+	if err != nil {
+		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
+	}
+	state.ttsResp = parsed
+	state.usage = req.Usage()
+	return router.AttemptOutcome{Success: true, StatusCode: http.StatusOK}
 }
 
 func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtimeTarget store.RuntimeTarget, state *attemptState) router.AttemptOutcome {
@@ -280,26 +535,10 @@ func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtim
 	if err != nil {
 		return router.AttemptOutcome{Retryable: false, StatusCode: http.StatusBadGateway, Err: err}
 	}
-	resp, err := a.upstream.Do(ctx, runtimeTarget, body)
-	if err != nil {
-		if ctx.Err() != nil {
-			// Distinguish a real timeout from the caller hanging up. Mapping
-			// context.Canceled to 504 blamed the gateway/upstream for what was
-			// in fact a closed client connection and sent debugging in circles.
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return router.AttemptOutcome{Retryable: false, StatusCode: http.StatusGatewayTimeout, Err: ctx.Err()}
-			}
-			return router.AttemptOutcome{Retryable: false, StatusCode: statusClientClosedRequest, Err: ctx.Err()}
-		}
-		return router.AttemptOutcome{Retryable: true, StatusCode: http.StatusBadGateway, Err: err}
+	resp, fail := a.sendUpstream(ctx, runtimeTarget, body, "application/json")
+	if resp == nil {
+		return fail
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		resp.Body.Close()
-		err := fmt.Errorf("provider %s returned %d: %s", runtimeTarget.ProviderName, resp.StatusCode, strings.TrimSpace(string(raw)))
-		return router.AttemptOutcome{Retryable: isRetryableStatus(resp.StatusCode), StatusCode: resp.StatusCode, Err: err}
-	}
-	*state = attemptState{target: runtimeTarget}
 	if !req.Stream {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 		resp.Body.Close()
@@ -399,13 +638,13 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiSchema s
 
 func writeStreamError(w *sse.Writer, apiSchema, msg string) {
 	switch apiSchema {
-	case translate.APIMessages:
+	case apischema.Messages:
 		_ = w.WriteEvent("error", map[string]any{
 			"type": "error", "error": map[string]any{"type": "api_error", "message": msg},
 		})
-	case translate.APIResponses:
+	case apischema.Responses:
 		_ = w.WriteEvent("error", map[string]any{"type": "error", "message": msg, "code": "upstream_error"})
-	case translate.APIInteractions:
+	case apischema.Interactions:
 		body := googleErrorBody(http.StatusInternalServerError, msg)
 		body["event_type"] = "error"
 		_ = w.WriteEvent("error", body)
@@ -444,10 +683,14 @@ func calculateCost(target store.RuntimeTarget, usage translate.Usage) float64 {
 	if freshInput < 0 {
 		freshInput = 0
 	}
-	return (freshInput*price.Input +
-		float64(usage.CompletionTokens)*price.Output +
-		cacheRead*price.CacheRead +
-		cacheWrite*price.CacheWrite) / 1e6
+	// Token prices are per 1M tokens; audio prices are per second or per
+	// character and are charged as-is.
+	return (freshInput*price.Input+
+		float64(usage.CompletionTokens)*price.Output+
+		cacheRead*price.CacheRead+
+		cacheWrite*price.CacheWrite)/1e6 +
+		usage.AudioSeconds*target.Cost.InputCostPerSecond +
+		float64(usage.Characters)*target.Cost.InputCostPerCharacter
 }
 
 func effectiveCostTier(cost store.ModelCost, inputTokens int) store.CostTier {
@@ -488,14 +731,14 @@ func inboundAPIKey(r *http.Request) string {
 func writeGatewayError(w http.ResponseWriter, apiSchema string, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if apiSchema == translate.APIMessages {
+	if apiSchema == apischema.Messages {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"type":  "error",
 			"error": map[string]any{"type": code, "message": message},
 		})
 		return
 	}
-	if apiSchema == translate.APIInteractions {
+	if apiSchema == apischema.Interactions {
 		_ = json.NewEncoder(w).Encode(googleErrorBody(status, message))
 		return
 	}

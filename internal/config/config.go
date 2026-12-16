@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,8 +44,9 @@ type SecurityConfig struct {
 }
 
 type GatewayConfig struct {
-	RequestTimeout time.Duration `yaml:"request_timeout"`
-	MaxBodyBytes   int64         `yaml:"max_body_bytes"`
+	RequestTimeout    time.Duration `yaml:"request_timeout"`
+	MaxBodyBytes      int64         `yaml:"max_body_bytes"`
+	AudioMaxBodyBytes int64         `yaml:"audio_max_body_bytes"`
 }
 
 type WebConfig struct {
@@ -80,8 +82,9 @@ func Default() Config {
 		Gateway: GatewayConfig{
 			// 0 means "no gateway-wide deadline": the provider's timeout_ms is the
 			// only limit on an upstream call.
-			RequestTimeout: 0,
-			MaxBodyBytes:   32 << 20,
+			RequestTimeout:    0,
+			MaxBodyBytes:      32 << 20,
+			AudioMaxBodyBytes: 64 << 20,
 		},
 		ModelsDev: ModelsDevConfig{
 			URL: "https://models.dev/api.json",
@@ -129,6 +132,9 @@ func Load(path string) (Config, error) {
 	if cfg.Gateway.MaxBodyBytes <= 0 {
 		cfg.Gateway.MaxBodyBytes = 32 << 20
 	}
+	if cfg.Gateway.AudioMaxBodyBytes <= 0 {
+		cfg.Gateway.AudioMaxBodyBytes = 64 << 20
+	}
 	if cfg.ModelsDev.TTL <= 0 {
 		cfg.ModelsDev.TTL = 6 * time.Hour
 	}
@@ -148,12 +154,20 @@ func applyEnv(cfg *Config) {
 			}
 		}
 	}
+	setBytes := func(key string, dst *int64) {
+		if v, ok := os.LookupEnv(key); ok {
+			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+				*dst = n
+			}
+		}
+	}
 	setString("AIGW_SERVER_ADDRESS", &cfg.Server.Address)
 	setString("AIGW_ADMIN_TOKEN", &cfg.Server.AdminToken)
 	setString("AIGW_DATABASE_URL", &cfg.Database.URL)
 	setString("AIGW_ENCRYPTION_KEY", &cfg.Security.EncryptionKey)
 	setString("AIGW_WEB_DIR", &cfg.Web.Dir)
 	setDuration("AIGW_REQUEST_TIMEOUT", &cfg.Gateway.RequestTimeout)
+	setBytes("AIGW_AUDIO_MAX_BODY_BYTES", &cfg.Gateway.AudioMaxBodyBytes)
 	setString("AIGW_MODELSDEV_URL", &cfg.ModelsDev.URL)
 	setString("AIGW_LSP_CEL_BINARY", &cfg.LSP.CELBinary)
 	setDuration("AIGW_MODELSDEV_TTL", &cfg.ModelsDev.TTL)

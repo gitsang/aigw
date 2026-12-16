@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gitsang/aigw/internal/admin"
+	"github.com/gitsang/aigw/internal/apischema"
 	"github.com/gitsang/aigw/internal/app"
 	"github.com/gitsang/aigw/internal/config"
 	"github.com/gitsang/aigw/internal/domain"
@@ -64,12 +65,14 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 
-	r.HandleFunc("/v1/chat/completions", s.gateway.Gateway("chat.completions"))
-	r.HandleFunc("/v1/responses", s.gateway.Gateway("responses"))
-	r.HandleFunc("/v1/messages", s.gateway.Gateway("messages"))
-	r.HandleFunc("/messages", s.gateway.Gateway("messages"))
-	r.HandleFunc("/v1beta/interactions", s.gateway.Gateway("interactions"))
-	r.HandleFunc("/v1/interactions", s.gateway.Gateway("interactions"))
+	r.HandleFunc("/v1/chat/completions", s.gateway.Gateway(apischema.ChatCompletions))
+	r.HandleFunc("/v1/responses", s.gateway.Gateway(apischema.Responses))
+	r.HandleFunc("/v1/messages", s.gateway.Gateway(apischema.Messages))
+	r.HandleFunc("/messages", s.gateway.Gateway(apischema.Messages))
+	r.HandleFunc("/v1beta/interactions", s.gateway.Gateway(apischema.Interactions))
+	r.HandleFunc("/v1/interactions", s.gateway.Gateway(apischema.Interactions))
+	r.HandleFunc("/v1/audio/transcriptions", s.gateway.Gateway(apischema.AudioTranscriptions))
+	r.HandleFunc("/v1/audio/speech", s.gateway.Gateway(apischema.AudioSpeech))
 
 	s.admin.Routes(r)
 	r.Handle("/api/admin/lsp/cel", lsp.New(s.cfg.LSP.CELBinary, s.cfg.Server.AdminToken, s.log))

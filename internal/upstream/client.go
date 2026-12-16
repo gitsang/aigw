@@ -108,7 +108,10 @@ func ProxyURL(proxy store.ProxySettings) (*url.URL, error) {
 	return parsed, nil
 }
 
-func (c *Client) Do(ctx context.Context, target store.RuntimeTarget, body []byte) (*http.Response, error) {
+// DoWithContentType sends body with an explicit request Content-Type. Audio
+// transcriptions send multipart/form-data, which needs the boundary the caller
+// generated.
+func (c *Client) DoWithContentType(ctx context.Context, target store.RuntimeTarget, body []byte, contentType string) (*http.Response, error) {
 	policy := target.Retry
 	attempts := 1
 	if policy.Enabled() {
@@ -116,7 +119,7 @@ func (c *Client) Do(ctx context.Context, target store.RuntimeTarget, body []byte
 	}
 	var lastErr error
 	for attempt := 1; ; attempt++ {
-		resp, retryable, err := c.doOnce(ctx, target, body)
+		resp, retryable, err := c.doOnce(ctx, target, body, contentType)
 		last := attempt >= attempts
 		if err != nil {
 			lastErr = err
@@ -151,7 +154,7 @@ func drainAndClose(resp *http.Response) {
 	_ = resp.Body.Close()
 }
 
-func (c *Client) doOnce(ctx context.Context, target store.RuntimeTarget, body []byte) (*http.Response, bool, error) {
+func (c *Client) doOnce(ctx context.Context, target store.RuntimeTarget, body []byte, contentType string) (*http.Response, bool, error) {
 	client, err := c.clientFor(target.Proxy)
 	if err != nil {
 		return nil, false, err
@@ -174,8 +177,15 @@ func (c *Client) doOnce(ctx context.Context, target store.RuntimeTarget, body []
 		cancel()
 		return nil, false, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	if contentType == "" {
+		contentType = "application/json"
+	}
+	req.Header.Set("Content-Type", contentType)
+	if contentType == "application/json" {
+		req.Header.Set("Accept", "application/json")
+	} else {
+		req.Header.Set("Accept", "*/*")
+	}
 	ApplyAuth(req.Header, target)
 	for k, v := range target.Headers {
 		if isSafeHeader(k) {
