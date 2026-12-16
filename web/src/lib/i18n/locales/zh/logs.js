@@ -22,6 +22,7 @@ export default {
     weekHint: '从本周一 00:00（本地时间）到现在',
     month: '本月',
     custom: '自定义范围',
+    picker: '选择时间范围',
     from: '开始（本地时间 · 精确到秒）',
     to: '结束（本地时间 · 精确到秒）',
     apply: '应用范围',

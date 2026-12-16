@@ -231,6 +231,7 @@
       ? t('logs.updatedAt', { time: fmtTimeOfDay(lastUpdated) })
       : t('common.state.loading')}
   </span>
+  <RangePicker bind:range bind:customRange {activeWindow} busy={loading} idPrefix="logs" />
   <Button variant="outline" size="sm" onclick={refresh} disabled={loading}>
     <RefreshCwIcon class={loading ? 'animate-spin' : ''} />
     {t('common.action.refresh')}
@@ -243,8 +244,6 @@
     <AlertDescription>{error}</AlertDescription>
   </Alert>
 {/if}
-
-<RangePicker bind:range bind:customRange {activeWindow} busy={loading} idPrefix="logs" />
 
 <Card.Root class="gap-3">
   <Card.Header class="gap-3">

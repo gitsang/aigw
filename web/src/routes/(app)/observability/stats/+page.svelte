@@ -125,6 +125,7 @@
       ? t('logs.updatedAt', { time: fmtTimeOfDay(lastUpdated) })
       : t('common.state.loading')}
   </span>
+  <RangePicker bind:range bind:customRange {activeWindow} busy={loading} idPrefix="stats" />
   <Button variant="outline" size="sm" onclick={refresh} disabled={loading}>
     <RefreshCwIcon class={loading ? 'animate-spin' : ''} />
     {t('common.action.refresh')}
@@ -138,13 +139,13 @@
   </Alert>
 {/if}
 
-<RangePicker bind:range bind:customRange {activeWindow} busy={loading} idPrefix="stats">
-  <div class="flex items-center gap-1.5">
+{#if apiRows.length}
+  <div class="flex flex-wrap items-center gap-1.5">
     {#each apiRows as [name, count] (name)}
       <StatusBadge tone="info">{name} · {fmtNumber(count)}</StatusBadge>
     {/each}
   </div>
-</RangePicker>
+{/if}
 
 <section class="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
   <StatCard

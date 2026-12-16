@@ -23,6 +23,7 @@ export default {
     weekHint: 'From Monday 00:00 (local time) until now',
     month: 'This Month',
     custom: 'Custom range',
+    picker: 'Select time range',
     from: 'Start (local time · seconds)',
     to: 'End (local time · seconds)',
     apply: 'Apply range',
