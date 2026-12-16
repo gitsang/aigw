@@ -23,7 +23,7 @@
   import StatusBadge from '$lib/components/app/status-badge.svelte';
 
   import { formatTokenBudget } from '$lib/model-form.js';
-  import { enabledAPISchemas, apiSchemaLabel } from '$lib/api-schema.js';
+  import { enabledAPISchemas, apiSchemaLabel, ensureAPISchemas } from '$lib/api-schema.svelte.js';
 
   let models = $state([]);
   let loading = $state(true);
@@ -52,6 +52,7 @@
     loading = true;
     error = '';
     try {
+      await ensureAPISchemas();
       models = await api('/api/admin/models');
     } catch (e) {
       error = e.message;

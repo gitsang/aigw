@@ -50,7 +50,9 @@ export default {
       input: '输入',
       output: '输出',
       cacheRead: '缓存读取',
-      cacheWrite: '缓存写入'
+      cacheWrite: '缓存写入',
+      inputCostPerSecond: '每秒输入',
+      inputCostPerCharacter: '每字符输入'
     },
     negativePrice: '{name}价格不能为负数',
     tierThresholdInvalid: '阶梯 {index}：输入 token 阈值无效',

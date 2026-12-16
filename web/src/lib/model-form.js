@@ -32,6 +32,8 @@ export function blankModel() {
       output: 0,
       cache_read: 0,
       cache_write: 0,
+      input_cost_per_second: 0,
+      input_cost_per_character: 0,
       tiers: []
     },
     enabled: true
@@ -53,6 +55,8 @@ export function modelToForm(model) {
       output: Number(cost.output) || 0,
       cache_read: Number(cost.cache_read) || 0,
       cache_write: Number(cost.cache_write) || 0,
+      input_cost_per_second: Number(cost.input_cost_per_second) || 0,
+      input_cost_per_character: Number(cost.input_cost_per_character) || 0,
       tiers: (cost.tiers || []).map((tier) => ({
         input_tokens_above: formatTokenBudget(tier.input_tokens_above),
         input: Number(tier.input) || 0,
@@ -77,6 +81,8 @@ export function modelToPayload(form) {
       output: Number(form.cost?.output) || 0,
       cache_read: Number(form.cost?.cache_read) || 0,
       cache_write: Number(form.cost?.cache_write) || 0,
+      input_cost_per_second: Number(form.cost?.input_cost_per_second) || 0,
+      input_cost_per_character: Number(form.cost?.input_cost_per_character) || 0,
       tiers: (form.cost?.tiers || [])
         .map((tier) => ({
           input_tokens_above: parseTokenBudget(tier.input_tokens_above) || 0,
@@ -115,7 +121,9 @@ export function validateModel(form) {
     ['models.form.price.input', form.cost?.input],
     ['models.form.price.output', form.cost?.output],
     ['models.form.price.cacheRead', form.cost?.cache_read],
-    ['models.form.price.cacheWrite', form.cost?.cache_write]
+    ['models.form.price.cacheWrite', form.cost?.cache_write],
+    ['models.form.price.inputCostPerSecond', form.cost?.input_cost_per_second],
+    ['models.form.price.inputCostPerCharacter', form.cost?.input_cost_per_character]
   ]) {
     if (Number(value) < 0) errors.push(t('models.form.negativePrice', { name: t(nameKey) }));
   }

@@ -1,9 +1,47 @@
 package admin
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/gitsang/aigw/internal/apischema"
+	"github.com/go-chi/chi/v5"
 )
+
+func TestListAPISchemas(t *testing.T) {
+	r := chi.NewRouter()
+	h := &Handler{token: "secret"}
+	h.Routes(r)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/api-schemas", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	var specs []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &specs); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if len(specs) != len(apischema.All()) {
+		t.Fatalf("len(specs) = %d, want %d", len(specs), len(apischema.All()))
+	}
+	for _, key := range []string{
+		"id", "label", "kind", "default_endpoint", "default_enabled", "billing_unit",
+	} {
+		if _, ok := specs[0][key]; !ok {
+			t.Errorf("spec %v is missing key %q", specs[0], key)
+		}
+	}
+	if specs[0]["id"] != apischema.ChatCompletions {
+		t.Errorf("specs[0][id] = %v, want %q", specs[0]["id"], apischema.ChatCompletions)
+	}
+}
 
 func TestParseTimeWindow(t *testing.T) {
 	from := "2026-01-02T03:04:05Z"

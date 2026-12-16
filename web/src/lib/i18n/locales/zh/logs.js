@@ -57,6 +57,8 @@ export default {
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint: '基于 CEL 的日志过滤：model、provider、status、latency_ms、cost、time 等字段',
     allApis: '全部 API',
+    audioSeconds: '{value} 秒音频',
+    audioCharacters: '{value} 字符',
     column: {
       time: '时间',
       routing: '路由',
@@ -65,6 +67,7 @@ export default {
       caller: '调用方',
       latency: '延迟',
       tokens: 'Tokens',
+      usage: '用量',
       cost: '成本',
       status: '状态',
       attempts: '尝试'

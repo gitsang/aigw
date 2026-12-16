@@ -1,6 +1,9 @@
 package apischema
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestAllRegistryComplete(t *testing.T) {
 	all := All()
@@ -81,6 +84,25 @@ func TestLookupAndMustLookup(t *testing.T) {
 		}
 	}()
 	MustLookup("nope")
+}
+
+func TestSpecJSONTags(t *testing.T) {
+	body, err := json.Marshal(MustLookup(AudioTranscriptions))
+	if err != nil {
+		t.Fatalf("marshal spec: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("unmarshal spec: %v", err)
+	}
+	for _, key := range []string{"id", "label", "kind", "default_endpoint", "default_enabled", "billing_unit"} {
+		if _, ok := got[key]; !ok {
+			t.Errorf("marshalled spec %s is missing key %q", body, key)
+		}
+	}
+	if len(got) != 6 {
+		t.Errorf("marshalled spec %s has %d keys, want 6", body, len(got))
+	}
 }
 
 func TestCanTranslate(t *testing.T) {

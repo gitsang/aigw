@@ -60,6 +60,8 @@ export default {
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint: 'CEL filter over request logs: model, provider, status, latency_ms, cost, time, ...',
     allApis: 'All APIs',
+    audioSeconds: '{value}s audio',
+    audioCharacters: '{value} chars',
     column: {
       time: 'Time',
       routing: 'Routing',
@@ -68,6 +70,7 @@ export default {
       caller: 'Caller',
       latency: 'Latency',
       tokens: 'Tokens',
+      usage: 'Usage',
       cost: 'Cost',
       status: 'Status',
       attempts: 'Attempts'

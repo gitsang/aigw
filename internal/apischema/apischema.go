@@ -23,12 +23,12 @@ const (
 
 // Spec describes one API schema.
 type Spec struct {
-	ID              string
-	Label           string
-	Kind            Kind
-	DefaultEndpoint string
-	DefaultEnabled  bool
-	BillingUnit     string // token | second | character
+	ID              string `json:"id"`
+	Label           string `json:"label"`
+	Kind            Kind   `json:"kind"`
+	DefaultEndpoint string `json:"default_endpoint"`
+	DefaultEnabled  bool   `json:"default_enabled"`
+	BillingUnit     string `json:"billing_unit"` // token | second | character
 }
 
 var specs = []Spec{

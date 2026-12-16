@@ -51,7 +51,9 @@ export default {
       input: 'Input',
       output: 'Output',
       cacheRead: 'Cache read',
-      cacheWrite: 'Cache write'
+      cacheWrite: 'Cache write',
+      inputCostPerSecond: 'Input per second',
+      inputCostPerCharacter: 'Input per character'
     },
     negativePrice: '{name} price cannot be negative',
     tierThresholdInvalid: 'Tier {index}: invalid input token threshold',

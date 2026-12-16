@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gitsang/aigw/internal/apischema"
 	"github.com/gitsang/aigw/internal/domain"
 	"github.com/gitsang/aigw/internal/migrate"
 	"github.com/gitsang/aigw/internal/store"
@@ -37,6 +38,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/session", h.session)
 		r.Get("/stats", h.stats)
 		r.Get("/logs", h.logs)
+		r.Get("/api-schemas", h.listAPISchemas)
 		r.Get("/models", h.listModels)
 		r.Route("/settings", func(r chi.Router) {
 			r.Get("/", h.getSettings)
@@ -446,6 +448,12 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, stats)
+}
+
+// listAPISchemas serves the api_schema registry so the web UI does not have
+// to hardcode it.
+func (h *Handler) listAPISchemas(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, apischema.All())
 }
 
 func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {

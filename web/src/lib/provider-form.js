@@ -1,5 +1,5 @@
 import { t } from '$lib/i18n/index.svelte.js';
-import { blankAPISchema, apiSchemaToForm, formToAPISchema } from './api-schema.js';
+import { blankAPISchema, apiSchemaToForm, formToAPISchema } from './api-schema.svelte.js';
 
 export function blankProvider() {
   return {

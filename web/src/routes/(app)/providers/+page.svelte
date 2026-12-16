@@ -52,7 +52,7 @@
     rowsToMap,
     formatDuration
   } from '$lib/provider-form.js';
-  import { API_SCHEMAS } from '$lib/api-schema.js';
+  import { API_SCHEMAS, ensureAPISchemas } from '$lib/api-schema.svelte.js';
 
   const AUTH_OPTIONS = [
     { value: 'bearer', labelKey: 'providers.basic.auth.bearer' },
@@ -139,6 +139,7 @@
     loading = true;
     error = '';
     try {
+      await ensureAPISchemas();
       const items = await api('/api/admin/providers');
       providers = items;
       if (!items.length) {

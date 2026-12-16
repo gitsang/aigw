@@ -17,7 +17,12 @@
   import { api, fmtCost, fmtLatency, fmtNumber, fmtTime, fmtTimeOfDay } from '$lib/api';
   import { formatHourMinute } from '$lib/i18n/format.js';
   import { intlLocale, t } from '$lib/i18n/index.svelte.js';
-  import { apiSchemaLabel, API_SCHEMAS } from '$lib/api-schema.js';
+  import {
+    apiSchemaKind,
+    apiSchemaLabel,
+    API_SCHEMAS,
+    ensureAPISchemas
+  } from '$lib/api-schema.svelte.js';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import { Input } from '$lib/components/ui/input/index.js';
@@ -90,7 +95,7 @@
     { key: 'api_schema', labelKey: 'logs.table.column.apiSchema', width: 140, min: 90 },
     { key: 'caller', labelKey: 'logs.table.column.caller', width: 150, min: 90 },
     { key: 'latency', labelKey: 'logs.table.column.latency', width: 90, min: 70, align: 'right' },
-    { key: 'tokens', labelKey: 'logs.table.column.tokens', width: 130, min: 90, align: 'right' },
+    { key: 'tokens', labelKey: 'logs.table.column.usage', width: 130, min: 90, align: 'right' },
     { key: 'cost', labelKey: 'logs.table.column.cost', width: 100, min: 70, align: 'right' },
     { key: 'status', labelKey: 'logs.table.column.status', width: 100, min: 70 },
     { key: 'attempts', labelKey: 'logs.table.column.attempts', width: 90, min: 70 }
@@ -336,6 +341,8 @@
 
   onMount(() => {
     colWidths = loadColumnWidths();
+    // The logs table falls back to raw api_schema ids while the registry loads.
+    ensureAPISchemas().catch(() => {});
     const timer = setInterval(refresh, 15000);
     return () => {
       clearInterval(timer);
@@ -362,6 +369,15 @@
   function modelTarget(log) {
     const target = log.upstream_model || log.model || '—';
     return log.provider_name ? `-> ${log.provider_name}/${target}` : `-> ${target}`;
+  }
+
+  // Audio requests report seconds (ASR) or characters (TTS) instead of tokens.
+  function usageKind(log) {
+    const kind = apiSchemaKind(log.api_schema);
+    if (kind) return kind;
+    if (Number(log.audio_seconds) > 0) return 'asr';
+    if (Number(log.audio_characters) > 0) return 'tts';
+    return 'llm';
   }
 </script>
 
@@ -722,10 +738,20 @@
                 {fmtLatency(log.latency_ms)}
               </Table.Cell>
               <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
-                <div>{fmtNumber(log.total_tokens)}</div>
-                <div class="truncate text-[10px] text-muted-foreground">
-                  {fmtNumber(log.prompt_tokens)} / {fmtNumber(log.completion_tokens)}
-                </div>
+                {#if usageKind(log) === 'asr'}
+                  <div>
+                    {t('logs.table.audioSeconds', { value: fmtNumber(log.audio_seconds) })}
+                  </div>
+                {:else if usageKind(log) === 'tts'}
+                  <div>
+                    {t('logs.table.audioCharacters', { value: fmtNumber(log.audio_characters) })}
+                  </div>
+                {:else}
+                  <div>{fmtNumber(log.total_tokens)}</div>
+                  <div class="truncate text-[10px] text-muted-foreground">
+                    {fmtNumber(log.prompt_tokens)} / {fmtNumber(log.completion_tokens)}
+                  </div>
+                {/if}
               </Table.Cell>
               <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
                 {fmtCost(log.cost)}
