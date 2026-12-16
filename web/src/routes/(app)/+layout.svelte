@@ -4,8 +4,7 @@
   import { page } from '$app/state';
 
   import { getToken } from '$lib/api';
-  import { navItemFor } from '$lib/nav.js';
-  import { settingsItemFor } from '$lib/settings-nav.js';
+  import { navChildFor, navItemFor } from '$lib/nav.js';
   import { t } from '$lib/i18n/index.svelte.js';
   import * as Sidebar from '$lib/components/ui/sidebar/index.js';
   import * as Breadcrumb from '$lib/components/ui/breadcrumb/index.js';
@@ -24,11 +23,10 @@
     else ready = true;
   });
 
-  const navItem = $derived(navItemFor(page.url.pathname));
+  const pathname = $derived(page.url.pathname);
+  const navItem = $derived(navItemFor(pathname));
+  const navChild = $derived(navChildFor(navItem, pathname));
   const current = $derived(navItem ? t(navItem.labelKey) : t('nav.console'));
-  const settingsItem = $derived(
-    navItem?.href === '/settings' ? settingsItemFor(page.url.pathname) : null
-  );
 </script>
 
 {#if ready}
@@ -43,17 +41,17 @@
         <Breadcrumb.Root>
           <Breadcrumb.List class="text-xs">
             <Breadcrumb.Item class="hidden sm:block">
-              <Breadcrumb.Link href="/logs">{t('nav.console')}</Breadcrumb.Link>
+              <Breadcrumb.Link href="/observability/logs">{t('nav.console')}</Breadcrumb.Link>
             </Breadcrumb.Item>
             <Breadcrumb.Separator class="hidden sm:block" />
-            {#if settingsItem}
+            {#if navItem && navChild}
               <Breadcrumb.Item class="hidden sm:block">
-                <Breadcrumb.Link href="/settings">{t('nav.settings')}</Breadcrumb.Link>
+                <Breadcrumb.Link href={navItem.href}>{t(navItem.labelKey)}</Breadcrumb.Link>
               </Breadcrumb.Item>
               <Breadcrumb.Separator class="hidden sm:block" />
               <Breadcrumb.Item>
                 <Breadcrumb.Page class="font-medium text-foreground">
-                  {t(settingsItem.labelKey)}
+                  {t(navChild.labelKey)}
                 </Breadcrumb.Page>
               </Breadcrumb.Item>
             {:else}

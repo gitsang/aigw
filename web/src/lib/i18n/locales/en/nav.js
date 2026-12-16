@@ -1,6 +1,8 @@
 export default {
   console: 'Console',
-  logs: 'Logs & Stats',
+  observability: 'Observability',
+  stats: 'Stats',
+  logs: 'Logs',
   models: 'Models',
   providers: 'Model Provider',
   routing: 'Routing',

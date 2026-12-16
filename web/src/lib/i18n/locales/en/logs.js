@@ -1,8 +1,17 @@
 export default {
-  title: 'Logs & Stats · aigw',
-  heading: 'Logs & Stats',
-  description:
-    'Observe every API call, routing attempt, token usage and cost in one place.',
+  pages: {
+    stats: {
+      title: 'Stats · aigw',
+      heading: 'Stats',
+      description:
+        'Request volume, token usage, cost and latency for the selected time window.'
+    },
+    logs: {
+      title: 'Logs · aigw',
+      heading: 'Logs',
+      description: 'Inspect every API call, routing attempt and error, filtered with CEL.'
+    }
+  },
   updatedAt: 'Updated at {time}',
   range: {
     '1h': 'Last hour',
@@ -31,7 +40,7 @@ export default {
     avgLatency: 'Average latency',
     p95: 'P95 {value}',
     failedRequests: 'Failed requests',
-    failedHint: 'Inspect the logs below',
+    failedHint: 'Inspect the logs page for details',
     allSucceeded: 'All requests succeeded'
   },
   trend: {

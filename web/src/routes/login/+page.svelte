@@ -18,7 +18,7 @@
   import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
-  const next = $derived(page.url.searchParams.get('next') || '/logs');
+  const next = $derived(page.url.searchParams.get('next') || '/observability/logs');
 
   const highlights = [
     { icon: ZapIcon, labelKey: 'auth.highlight.unified' },

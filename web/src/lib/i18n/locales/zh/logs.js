@@ -1,7 +1,16 @@
 export default {
-  title: '日志与统计 · aigw',
-  heading: '日志与统计',
-  description: '统一观测所有 API 调用、路由尝试、Token 用量与成本。',
+  pages: {
+    stats: {
+      title: '统计 · aigw',
+      heading: '统计',
+      description: '所选时间窗口内的请求量、Token 用量、成本与延迟。'
+    },
+    logs: {
+      title: '日志 · aigw',
+      heading: '日志',
+      description: '查看所有 API 调用、路由尝试与错误，支持 CEL 过滤。'
+    }
+  },
   updatedAt: '更新于 {time}',
   range: {
     '1h': '近 1 小时',
@@ -30,7 +39,7 @@ export default {
     avgLatency: '平均延迟',
     p95: 'P95 {value}',
     failedRequests: '失败请求',
-    failedHint: '可在下方日志中排查',
+    failedHint: '可在日志页中排查',
     allSucceeded: '全部请求成功'
   },
   trend: {
