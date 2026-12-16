@@ -25,7 +25,7 @@ export default {
     description: 'Move the whole gateway configuration between instances.',
     export: {
       label: 'Export configuration',
-      body: 'Downloads settings, providers, provider models, routings and API key records as one JSON file.',
+      body: 'Downloads settings, providers, provider models, routings and API Key records as one JSON file.',
       action: 'Export',
       busy: 'Exporting…',
       success: 'Backup downloaded'
@@ -37,12 +37,12 @@ export default {
       busy: 'Restoring…',
       clear: 'Clear',
       success:
-        'Restored {providers} providers, {models} provider models, {routings} routings, {targets} targets and {keys} API keys',
+        'Restored {providers} providers, {models} provider models, {routings} routings, {targets} targets and {keys} API Keys',
       countProviders: 'Providers',
       countModels: 'Models',
       countRoutings: 'Routings',
       countTargets: 'Targets',
-      countKeys: 'API keys',
+      countKeys: 'API Keys',
       countSettings: 'Model auto-match',
       settingsOn: 'On',
       settingsOff: 'Off',
@@ -52,11 +52,11 @@ export default {
       versionError: 'Unsupported backup version {version}; this build understands version 1.'
     },
     warning:
-      'The backup file holds provider secrets encrypted under this instance keys and API key hashes — never plaintext. Restoring requires the same security.encryption_key (AIGW_ENCRYPTION_KEY) as the exporting instance. Restore overwrites configuration, but request logs are left untouched.',
+      'The backup file holds provider secrets encrypted under this instance keys and API Key hashes — never plaintext. Restoring requires the same security.encryption_key (AIGW_ENCRYPTION_KEY) as the exporting instance. Restore overwrites configuration, but request logs are left untouched.',
     confirm: {
       title: 'Restore this backup?',
       description:
-        'This overwrites the existing configuration: {providers} providers, {models} provider models, {routings} routings, {targets} targets and {keys} API keys will replace the stored rows (sections missing from the file are kept). Request logs are not touched. This cannot be undone.',
+        'This overwrites the existing configuration: {providers} providers, {models} provider models, {routings} routings, {targets} targets and {keys} API Keys will replace the stored rows (sections missing from the file are kept). Request logs are not touched. This cannot be undone.',
       descriptionFallback:
         'This overwrites the existing configuration. Sections missing from the file are kept. Request logs are not touched. This cannot be undone.',
       confirmText: 'Restore'

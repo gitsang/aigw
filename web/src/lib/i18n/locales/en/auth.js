@@ -2,9 +2,9 @@ export default {
   title: 'Sign in · aigw',
   heroTitleLine1: 'One entrypoint,',
   heroTitleLine2: 'all of your LLM traffic',
-  heroSubtitle: 'Unified LLM gateway with API schema interop and cost observability.',
+  heroSubtitle: 'Unified LLM gateway with API Schema interop and cost observability.',
   highlight: {
-    unified: 'Unified LLM entrypoint with API schema interop',
+    unified: 'Unified LLM entrypoint with API Schema interop',
     routing: 'Weighted load balancing with automatic fallback',
     cost: 'Per-request token and cost accounting'
   },

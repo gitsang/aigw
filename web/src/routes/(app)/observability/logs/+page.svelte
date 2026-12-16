@@ -36,12 +36,12 @@
     { key: 'routing', labelKey: 'logs.table.column.routing', width: 130, min: 80 },
     { key: 'model', labelKey: 'logs.table.column.model', width: 230, min: 130 },
     { key: 'api_schema', labelKey: 'logs.table.column.apiSchema', width: 140, min: 90 },
-    { key: 'caller', labelKey: 'logs.table.column.caller', width: 150, min: 90 },
+    { key: 'api_key', labelKey: 'logs.table.column.apiKey', width: 150, min: 90 },
     { key: 'latency', labelKey: 'logs.table.column.latency', width: 90, min: 70, align: 'right' },
     { key: 'tokens', labelKey: 'logs.table.column.usage', width: 130, min: 90, align: 'right' },
     { key: 'cost', labelKey: 'logs.table.column.cost', width: 100, min: 70, align: 'right' },
     { key: 'status', labelKey: 'logs.table.column.status', width: 100, min: 70 },
-    { key: 'attempts', labelKey: 'logs.table.column.attempts', width: 90, min: 70 }
+    { key: 'attempt_count', labelKey: 'logs.table.column.attemptCount', width: 90, min: 70 }
   ];
   const DEFAULT_WIDTHS = Object.fromEntries(COLUMNS.map((col) => [col.key, col.width]));
   const WIDTHS_STORAGE_KEY = 'aigw_logs_table_columns';

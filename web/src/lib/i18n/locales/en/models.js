@@ -16,7 +16,7 @@ export default {
     source: 'Source',
     providerName: 'Provider / name',
     apiSchema: 'API Schema',
-    context: 'Context',
+    context: 'Context Window',
     price: 'Price / 1M',
     status: 'Status',
     createdAt: 'Created'
@@ -43,7 +43,7 @@ export default {
     modelId: 'Model ID',
     modelIdRequired: 'Model ID is required',
     contextWindow: 'Context window',
-    maxOutput: 'Max output',
+    maxOutput: 'Max output tokens',
     invalidBudget: '{label} has an invalid format; use 131072, 256K or 1M',
     currency: 'Currency',
     currencyInvalid: 'Currency must be a 3-letter ISO 4217 code, e.g. USD or CNY',

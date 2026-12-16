@@ -39,7 +39,7 @@ export default {
   basic: {
     name: 'Name',
     namePlaceholder: 'deepseek-official',
-    id: 'ID',
+    id: 'Slug',
     idPlaceholder: 'Leave empty to derive it from the name',
     baseUrl: 'Base URL',
     baseUrlPlaceholder: 'https://api.example.com',
@@ -61,8 +61,8 @@ export default {
     hideApiKey: 'Hide API Key'
   },
   apiSchemas: {
-    title: 'Upstream API schemas',
-    description: 'API schemas this upstream supports; empty Endpoint uses the default.',
+    title: 'Upstream API Schemas',
+    description: 'API Schemas this upstream supports; empty Endpoint uses the default.',
     endpointAria: '{apiSchema} Endpoint'
   },
   request: {
@@ -131,11 +131,11 @@ export default {
     collapseAria: 'Collapse editor',
     id: 'Model ID',
     idPlaceholder: 'deepseek/deepseek-flash',
-    name: 'Name',
+    name: 'Display name',
     contextWindow: 'Context window',
     contextPlaceholder: '256K / 1M / 131072',
     tokenHint: '1K = 1024, 1M = 1024K',
-    maxOutput: 'Max output',
+    maxOutput: 'Max output tokens',
     maxOutputPlaceholder: '8K / 64K',
     maxOutputHint: 'Empty = upstream default',
     contextWindowValue: 'Context {value}',
@@ -231,7 +231,7 @@ export default {
     nameRequired: 'Name is required',
     baseUrlRequired: 'Base URL is required',
     baseUrlScheme: 'Base URL must start with http:// or https://',
-    apiSchemasRequired: 'Enable at least one upstream API schema',
+    apiSchemasRequired: 'Enable at least one upstream API Schema',
     proxyUrlRequired: 'Proxy URL is required when a proxy is enabled',
     retryCountRange: 'Retry count must be between 0 and 20',
     backoffNonNegative: 'Backoff times cannot be negative',

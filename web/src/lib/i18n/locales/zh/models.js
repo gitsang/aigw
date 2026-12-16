@@ -16,7 +16,7 @@ export default {
     source: '来源',
     providerName: 'Provider / 名称',
     apiSchema: 'API Schema',
-    context: '上下文',
+    context: '上下文窗口',
     price: '价格 / 1M',
     status: '状态',
     createdAt: '创建时间'
@@ -42,7 +42,7 @@ export default {
     modelId: '模型 ID',
     modelIdRequired: '请填写模型 ID',
     contextWindow: '上下文窗口',
-    maxOutput: '最大输出',
+    maxOutput: '最大输出 Token',
     invalidBudget: '{label}格式无效，支持 131072、256K、1M',
     currency: '币种',
     currencyInvalid: '币种必须是 3 位 ISO 4217 代码，如 USD、CNY',
