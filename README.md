@@ -31,9 +31,12 @@ SvelteKit management console.
 - **Bidirectional API schema translation**
   - Every inbound API schema can be routed to any supported upstream API schema —
     request bodies, non-streaming responses and SSE streams are converted through
-    a provider-neutral IR. An inbound API schema the upstream speaks is forwarded
-    untouched; otherwise the gateway falls back to `chat.completions`, `responses`,
-    `messages`, then `interactions`.
+    a provider-neutral IR. Translation only happens within one Kind (`llm`, `asr`,
+    `tts`): an inbound API schema the upstream speaks is forwarded untouched;
+    otherwise the gateway takes the first API schema of that Kind the target
+    enables (declared, or left at its built-in default), in registry order. An
+    inbound schema of a Kind the target does not speak leaves that target
+    unsupported.
 - **Routing** (CEL rules)
   - Each routing has `enabled`, `name`, `description`, `rules`, `priority` and
     `targets` (edited on the console's **Routing** page).
@@ -130,7 +133,7 @@ client → API key auth → api_schema parse (IR)
        → split model into provider / model-id (first "/")
        → CEL routing rules match (first match wins) → else auto model match
        → weighted LB, then ordered fallbacks (one pass)
-       → api_schema resolution (inbound first, else fixed fallback order)
+       → api_schema resolution (inbound first, else first enabled schema of the same Kind)
        → upstream call with provider-level retry
        → response or SSE translation → client
        → async usage/cost/attempt logging → PostgreSQL
@@ -322,21 +325,28 @@ Resolution rules for an inbound request:
   path.
 - **The inbound API schema is forwarded as-is** whenever that upstream supports it —
   no translation happens in the common case.
-- If the upstream does not support it, the gateway falls back in the fixed order
-  **`chat.completions` → `responses` → `messages` → `interactions`** and takes the
-  first API schema the upstream supports, translating the request/response/stream as
-  needed.
+- If the upstream does not support it, the gateway falls back only within the same
+  **Kind** (`llm`, `asr`, `tts`) and takes the first API schema of that Kind the
+  target enables (declared, or left at its built-in default), in registry order —
+  for `llm` that is `chat.completions`, `responses`, `messages`, `interactions` —
+  translating the request/response/stream as needed. There is no fallback across
+  Kinds: each candidate that does not speak the inbound Kind fails resolution
+  (`api_schema "…" is not supported by target`) and is skipped, and when no
+  candidate supports the inbound schema the request fails with a 502 upstream
+  error instead of falling back to `chat.completions`.
 - Targets carry neither an `api_schema` nor an endpoint field: both are resolved from
   the model/provider `api_schema`.
 
-Example: two targets whose upstreams support `chat.completions + responses`
-(provider1) and `responses + messages` (provider2).
+Example: two targets whose `api_schema` enables only `chat.completions` +
+`responses` (provider1) and only `responses` + `messages` (provider2) — the
+other `llm` schemas must be explicitly disabled, otherwise they keep their
+built-in enabled default.
 
-| Inbound          | provider1 target               | provider2 target        |
-| ---------------- | ------------------------------ | ----------------------- |
-| Chat Completions | Chat Completions (exact match) | Responses (translated)  |
-| Responses        | Responses (exact match)        | Responses (exact match) |
-| Messages         | `responses` (translated)       | Messages (exact match)  |
+| Inbound          | provider1 target                | provider2 target        |
+| ---------------- | ------------------------------- | ----------------------- |
+| Chat Completions | Chat Completions (exact match)  | Responses (translated)  |
+| Responses        | Responses (exact match)         | Responses (exact match) |
+| Messages         | Chat Completions (translated)   | Messages (exact match)  |
 
 Streaming is a request-body flag (`"stream": true`), not a separate API schema: it
 is never part of `api_schema`.
