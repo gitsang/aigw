@@ -508,10 +508,11 @@ each task with bookkeeping.
   (`Makefile`, `Containerfile.backend`, default `dev`, which disables the
   version comparison).
 
-The task list is `baseline_schema` (the cumulative schema in its final shape,
-guarded so it is a no-op on an already-migrated database) followed by
-`record_version`; future schema changes add one task of their own under
-`internal/migrate` instead of appending to the baseline.
+The task list is `legacy_data_migrate` (renames, value backfills and retired
+columns for databases created by earlier releases; a no-op on a fresh or
+already-migrated database), `baseline_schema` (pure DDL, every table in its
+final shape) and `record_version` last; future schema changes add one task of
+their own under `internal/migrate` instead of appending to the baseline.
 
 The console's **Settings → Migration** page lists the recorded tasks with their
 status, completed version and completion time, and lets an operator delete a

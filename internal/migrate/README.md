@@ -2,7 +2,12 @@
 
 migrate 包用于存放数据迁移脚本和迁移任务。
 
-当前任务：`baseline_schema`（完整的累计 schema，幂等）与 `record_version`（必须排在最后）。
+当前任务（按顺序）：
+
+1. `legacy_data_migrate` — 老库的数据/结构迁移（表/列/索引重命名、值回填、废弃列删除），新库与已迁移库上是 no-op；
+2. `baseline_schema` — 初始化建表，纯 DDL，最终形态的 `CREATE TABLE/INDEX/TRIGGER IF NOT EXISTS`；
+3. `record_version` — 写入 schema 版本，必须排在最后。
+
 新增 schema 变更时新增一个 `migrate_*.go` 任务，不要再往 `baseline_schema.sql` 里追加。
 
 ## 命名规范

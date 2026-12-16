@@ -72,6 +72,7 @@ func New(options ...Option) *Migrator {
 	i := &Migrator{
 		logger: slog.Default(),
 		tasks: []Task{
+			legacyDataTask,
 			baselineSchemaTask,
 			recordVersionTask, // Must Stay Last
 		},

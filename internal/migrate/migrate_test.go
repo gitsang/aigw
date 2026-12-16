@@ -6,7 +6,7 @@ import (
 )
 
 func TestDefaultTasks(t *testing.T) {
-	want := []string{"baseline_schema", "record_version"}
+	want := []string{"legacy_data_migrate", "baseline_schema", "record_version"}
 	m := New()
 	tasks := m.tasks
 	if len(tasks) != len(want) {
@@ -33,11 +33,13 @@ func TestDefaultTasks(t *testing.T) {
 		t.Errorf("last task = %q (Once=%v), want record_version with Once=false", last.Name, last.Once)
 	}
 
-	body, err := sqlFS.ReadFile("sql/baseline_schema.sql")
-	if err != nil {
-		t.Fatalf("read baseline schema sql: %v", err)
-	}
-	if strings.TrimSpace(string(body)) == "" {
-		t.Error("baseline schema sql is empty")
+	for _, file := range []string{"sql/legacy_data_migrate.sql", "sql/baseline_schema.sql"} {
+		body, err := sqlFS.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		if strings.TrimSpace(string(body)) == "" {
+			t.Errorf("%s is empty", file)
+		}
 	}
 }
