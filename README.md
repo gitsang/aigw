@@ -508,11 +508,11 @@ each task with bookkeeping.
   (`Makefile`, `Containerfile.backend`, default `dev`, which disables the
   version comparison).
 
-The task list is `legacy_data_migrate` (renames, value backfills and retired
-columns for databases created by earlier releases; a no-op on a fresh or
-already-migrated database), `baseline_schema` (pure DDL, every table in its
-final shape) and `record_version` last; future schema changes add one task of
-their own under `internal/migrate` instead of appending to the baseline.
+Every schema or data change ships as its own migration task: one
+`migrate_*.go` file per task, named after what it does, with its SQL in
+`sql/<task name>.sql` and idempotent so it can be replayed. Rename tasks run
+before the initial schema task (which creates every table in its final shape),
+and `record_version` always stays last.
 
 The console's **Settings → Migration** page lists the recorded tasks with their
 status, completed version and completion time, and lets an operator delete a

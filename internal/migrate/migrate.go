@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"context"
+	"embed"
 	"fmt"
 	"log/slog"
 	"time"
@@ -72,8 +73,21 @@ func New(options ...Option) *Migrator {
 	i := &Migrator{
 		logger: slog.Default(),
 		tasks: []Task{
-			legacyDataTask,
-			baselineSchemaTask,
+			// Renames must run before the baseline schema so CREATE TABLE IF
+			// NOT EXISTS never shadows a legacy table that still needs renaming.
+			migrateRenameRoutingTables,
+			migrateRequestLogsAPITypeToAPISchema,
+			migrateBaselineSchema,
+			// Legacy data migrations: each one migrates one released change.
+			migrateVirtualModelToRoutingRules,
+			migrateDropRoutingAPITypeColumns,
+			migrateRoutingPriorityDefault,
+			migrateAPITypesToAPISchema,
+			migrateReplacePricingWithCostColumns,
+			migrateBackfillProviderSlug,
+			migrateAllowXGoogAPIKeyAuth,
+			migrateDropHealthProbeSchema,
+			migrateDropAppColumns,
 			recordVersionTask, // Must Stay Last
 		},
 	}
@@ -83,6 +97,29 @@ func New(options ...Option) *Migrator {
 		}
 	}
 	return i
+}
+
+//go:embed sql/*.sql
+var sqlFS embed.FS
+
+// sqlFileTask builds the one-time task backed by sql/<name>.sql. Every
+// migration task is one file named migrate_*.go whose task name is the file
+// name without the .go suffix, and its SQL lives in sql/<name>.sql.
+func sqlFileTask(name string) Task {
+	return Task{
+		Name: name,
+		Once: true,
+		Run: func(ctx context.Context, i *Migrator) error {
+			script, err := sqlFS.ReadFile("sql/" + name + ".sql")
+			if err != nil {
+				return fmt.Errorf("read %s sql failed: %w", name, err)
+			}
+			if err := i.repositories.Schema().ExecSQL(ctx, string(script)); err != nil {
+				return fmt.Errorf("exec %s sql failed: %w", name, err)
+			}
+			return nil
+		},
+	}
 }
 
 func (i *Migrator) Migrate(ctx context.Context) error {
