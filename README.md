@@ -43,8 +43,10 @@ SvelteKit management console.
     [cells](https://github.com/stefanvanburen/cells) language server (same
     cel-go engine as the gateway) over a WebSocket LSP bridge. The requested model is split at the
     first `/` into provider and model id; `api_schema` is the inbound API schema
-    (`chat.completions`, `responses`, `messages`, `interactions`). An empty
-    expression matches every request.
+    (`chat.completions`, `responses`, `messages`, `interactions`,
+    `audio.transcriptions`, `audio.speech`), using the ids from the `api_schema`
+    registry (`GET /api/admin/api-schemas`). An empty expression matches every
+    request.
   - Routings are evaluated by `priority`, higher first (ties by creation
     order); the first match wins and its targets serve the request. Priority
     defaults to `len(rules)`, so longer, more specific rules naturally win and
@@ -277,10 +279,12 @@ upstream speaks. API schemas are configured as a single `api_schema` document,
 - `enabled` — whether the upstream speaks that API schema.
 - `endpoint` — the upstream path for it. An empty string means the built-in
   default (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`,
-  `/v1beta/interactions`).
+  `/v1beta/interactions`, `/v1/audio/transcriptions`, `/v1/audio/speech`).
 - `{}` (empty document) means **not configured**: a provider then speaks the
-  built-in defaults and a provider model inherits its provider. A non-empty
-  document is the complete list, so an API schema missing from it is unsupported.
+  built-in defaults and a provider model inherits its provider. In a non-empty
+  document, an API schema it does not declare keeps its built-in default (every
+  `llm` schema enabled, `audio.transcriptions` and `audio.speech` disabled), so
+  disable one explicitly with `"enabled": false`.
 
 1. **Provider level** — each provider declares the `api_schema` it supports.
 2. **Model level** — models exist only under a provider. They can be pulled from the
