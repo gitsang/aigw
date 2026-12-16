@@ -1,6 +1,13 @@
 FROM golang:1.27-alpine AS go-builder
 ARG GOPROXY=https://goproxy.cn,direct
+# Build metadata; pass VERSION as `git describe --tags --always --match "v*" --dirty`
+# (compose.yml / Makefile do this) so the binary carries tag+hash(+dirty).
 ARG VERSION=dev
+ARG BUILD_DATE=1970-01-01T00:00:00Z
+ARG GIT_COMMIT=
+ARG GO_VERSION=
+ARG GOOS=linux
+ARG GOARCH=
 ENV GOPROXY=${GOPROXY}
 RUN apk add --no-cache ca-certificates git
 WORKDIR /src
@@ -12,7 +19,15 @@ COPY internal/ ./internal/
 COPY pkg/ ./pkg/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X github.com/gitsang/aigw/internal/version.Version=${VERSION}" -o /out/aigw ./cmd/aigw
+    CGO_ENABLED=0 GOOS=linux go build -trimpath \
+      -ldflags "-s -w \
+        -X github.com/gitsang/aigw/internal/version.Version=${VERSION} \
+        -X github.com/gitsang/aigw/internal/version.BuildDate=${BUILD_DATE} \
+        -X github.com/gitsang/aigw/internal/version.GitCommit=${GIT_COMMIT} \
+        -X github.com/gitsang/aigw/internal/version.GoVersion=${GO_VERSION} \
+        -X github.com/gitsang/aigw/internal/version.GOOS=${GOOS} \
+        -X github.com/gitsang/aigw/internal/version.GOARCH=${GOARCH}" \
+      -o /out/aigw ./cmd/aigw
 
 FROM golang:1.27-alpine AS cells-builder
 ARG GOPROXY=https://goproxy.cn,direct

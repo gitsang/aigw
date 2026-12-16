@@ -4,11 +4,28 @@ NPM ?= npm
 BIN_DIR := bin
 BINARY := $(BIN_DIR)/aigw
 WEB_DIR := web
-# Build version stamped into the binary; mirrors `git describe` so a build
-# from a tag is comparable by the migration upgrade-path check.
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-.PHONY: all build web web-install web-check web-dev run dev fmt vet lint clean container help
+# Build metadata stamped into the binary. VERSION is the raw `git describe`
+# output: tag + commit distance + short hash, with a -dirty suffix when the
+# worktree has uncommitted changes. It is comparable by the migration
+# upgrade-path check (which strips the commit distance / -dirty suffix).
+VERSION    ?= $(shell git describe --tags --always --match "v*" --dirty 2>/dev/null || git describe --tags --always --dirty 2>/dev/null || echo dev)
+BUILD_DATE ?= $(shell date -u --iso-8601=seconds)
+GIT_COMMIT := $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
+GO_MODULE  := $(shell $(GO) list -m -f '{{.Path}}' 2>/dev/null || echo github.com/gitsang/aigw)
+GO_VERSION := $(shell $(GO) version | awk '{print $$3}')
+GOOS       := $(or $(GOOS),$(shell $(GO) env GOOS))
+GOARCH     := $(or $(GOARCH),$(shell $(GO) env GOARCH))
+
+LDFLAGS := -s -w \
+	-X $(GO_MODULE)/internal/version.Version=$(VERSION) \
+	-X $(GO_MODULE)/internal/version.BuildDate=$(BUILD_DATE) \
+	-X $(GO_MODULE)/internal/version.GitCommit=$(GIT_COMMIT) \
+	-X $(GO_MODULE)/internal/version.GoVersion=$(GO_VERSION) \
+	-X $(GO_MODULE)/internal/version.GOOS=$(GOOS) \
+	-X $(GO_MODULE)/internal/version.GOARCH=$(GOARCH)
+
+.PHONY: all build web web-install web-check web-dev run dev fmt vet lint clean container up help
 
 all: build
 
@@ -21,6 +38,7 @@ help:
 	@echo "  make web-check    run svelte-check on the frontend"
 	@echo "  make fmt          format Go sources"
 	@echo "  make container    build the container image"
+	@echo "  make up           rebuild and restart the compose stack with the git version"
 	@echo "  make clean        remove build artifacts"
 
 web-install:
@@ -34,7 +52,7 @@ web: web-install
 
 build: web
 	mkdir -p $(BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w -X github.com/gitsang/aigw/internal/version.Version=$(VERSION)" -o $(BINARY) ./cmd/aigw
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/aigw
 
 fmt:
 	$(GO) fmt ./...
@@ -53,8 +71,25 @@ dev:
 	(cd $(WEB_DIR) && $(NPM) run dev -- --host 0.0.0.0); \
 	wait
 
+# Rebuild and restart the compose stack, stamping the binary with the git
+# describe version (tag + hash + -dirty) and the rest of the build metadata.
+up: export AIGW_VERSION := $(subst +,-,$(VERSION))
+up: export AIGW_BUILD_DATE := $(BUILD_DATE)
+up: export AIGW_GIT_COMMIT := $(GIT_COMMIT)
+up: export AIGW_GO_VERSION := $(GO_VERSION)
+up: export AIGW_GOARCH := $(GOARCH)
+up:
+	docker compose up -d --build aigw
+
 container:
-	docker build -f Containerfile.backend -t aigw-backend:latest .
+	docker build -f Containerfile.backend \
+		--build-arg VERSION="$(subst +,-,$(VERSION))" \
+		--build-arg BUILD_DATE="$(BUILD_DATE)" \
+		--build-arg GIT_COMMIT="$(GIT_COMMIT)" \
+		--build-arg GO_VERSION="$(GO_VERSION)" \
+		--build-arg GOOS=linux \
+		--build-arg GOARCH="$(GOARCH)" \
+		-t aigw-backend:latest .
 	docker build -f Containerfile.web -t aigw-web:latest .
 
 clean:
