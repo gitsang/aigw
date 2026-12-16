@@ -206,7 +206,7 @@ variables:
     description: Model id (after the first "/", or the whole string).
   - name: api_schema
     type: string
-    description: Inbound api_schema (chat.completions, responses, messages, interactions).
+    description: Inbound api_schema (chat.completions, responses, messages, interactions, audio.transcriptions, audio.speech).
 `
 
 // logsEnvironment declares the request_logs fields understood by
@@ -230,7 +230,7 @@ variables:
     description: API key name.
   - name: api_schema
     type: string
-    description: Inbound api_schema (chat.completions, responses, messages, interactions).
+    description: Inbound api_schema (chat.completions, responses, messages, interactions, audio.transcriptions, audio.speech).
   - name: request_id
     type: string
     description: Gateway request id.
@@ -264,6 +264,12 @@ variables:
   - name: attempt_count
     type: int
     description: Number of upstream attempts.
+  - name: audio_seconds
+    type: double
+    description: Audio duration in seconds (ASR speech recognition).
+  - name: audio_characters
+    type: int
+    description: Input characters billed for speech synthesis (TTS).
   - name: cost
     type: double
     description: Estimated request cost.

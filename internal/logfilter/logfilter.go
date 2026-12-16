@@ -80,6 +80,8 @@ var fields = map[string]field{
 	"completion_tokens": {column: "completion_tokens", kind: kindInt},
 	"total_tokens":      {column: "total_tokens", kind: kindInt},
 	"attempt_count":     {column: "attempt_count", kind: kindInt},
+	"audio_seconds":     {column: "audio_seconds::float8", kind: kindDouble},
+	"audio_characters":  {column: "audio_characters", kind: kindInt},
 	"cost":              {column: "cost::float8", kind: kindDouble},
 	"time":              {column: "created_at", kind: kindTimestamp},
 }

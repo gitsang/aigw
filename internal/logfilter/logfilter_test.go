@@ -107,10 +107,39 @@ func TestCompileCostCrossTypeComparison(t *testing.T) {
 	}
 }
 
+func TestCompileAudioFields(t *testing.T) {
+	// audio_seconds is numeric(12,3), compared through a float8 cast like cost;
+	// audio_characters is a bigint (int).
+	f, err := Compile(`audio_seconds > 1 && audio_seconds <= 12.5 && audio_characters >= 100`)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	want := "(((audio_seconds::float8 > $1) AND (audio_seconds::float8 <= $2)) AND (audio_characters >= $3))"
+	if got := f.Clause; got != want {
+		t.Fatalf("Clause = %q, want %q", got, want)
+	}
+	if len(f.Args) != 3 || f.Args[0] != int64(1) || f.Args[1] != 12.5 || f.Args[2] != int64(100) {
+		t.Fatalf("Args = %#v", f.Args)
+	}
+
+	f, err = Compile(`audio_characters in [100, 200] || audio_seconds > 0.0`)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	want = "((audio_characters IN ($1, $2)) OR (audio_seconds::float8 > $3))"
+	if got := f.Clause; got != want {
+		t.Fatalf("Clause = %q, want %q", got, want)
+	}
+	if len(f.Args) != 3 || f.Args[0] != int64(100) || f.Args[1] != int64(200) || f.Args[2] != 0.0 {
+		t.Fatalf("Args = %#v", f.Args)
+	}
+}
+
 func TestCompileRejectsInvalidExpression(t *testing.T) {
 	for _, expr := range []string{
 		`model ==`,
 		`model == 1`,
+		`audio_seconds == 1`,
 		`unknown == "x"`,
 		`status`,
 		`model + "x" == "ax"`,

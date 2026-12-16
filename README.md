@@ -13,6 +13,21 @@ SvelteKit management console.
   - `POST /v1/messages` and `POST /messages` (Anthropic Messages)
   - `POST /v1beta/interactions` and `POST /v1/interactions`
     (Google Gemini Interactions API)
+- **Audio entrypoint**
+  - `POST /v1/audio/transcriptions` (OpenAI-compatible multipart speech
+    recognition) and `POST /v1/audio/speech` (OpenAI-compatible JSON request,
+    binary audio response).
+  - API schemas translate only between schemas of the same Kind (`llm`,
+    `asr`, `tts`); audio requests therefore never fall back to a text schema.
+  - Audio is billed per **second** for ASR (`input_cost_per_second`) and per
+    **character** for TTS (`input_cost_per_character`); every request log row
+    records `audio_seconds` and `audio_characters` next to the token counters.
+  - The `api_schema` registry is served by the backend
+    (`GET /api/admin/api-schemas`) instead of a hard-coded frontend list.
+  - `gateway.audio_max_body_bytes` (default 64MB, env
+    `AIGW_AUDIO_MAX_BODY_BYTES`) caps audio request bodies, while text requests
+    keep `gateway.max_body_bytes`.
+  - `audio.translations` is not supported yet.
 - **Bidirectional API schema translation**
   - Every inbound API schema can be routed to any supported upstream API schema —
     request bodies, non-streaming responses and SSE streams are converted through
@@ -199,18 +214,19 @@ The Vite dev server proxies `/api/admin` and `/v1` to `http://localhost:8080`; s
 See [`config/aigw.example.yaml`](config/aigw.example.yaml). Every important
 value can also be set with environment variables such as:
 
-| Env var                | Purpose                                            |
-| ---------------------- | -------------------------------------------------- |
-| `AIGW_CONFIG`          | config file path                                   |
-| `AIGW_SERVER_ADDRESS`  | listen address                                     |
-| `AIGW_ADMIN_TOKEN`     | admin console/API token                            |
-| `AIGW_DATABASE_URL`    | PostgreSQL URL                                     |
-| `AIGW_ENCRYPTION_KEY`  | AES key material for provider secrets              |
-| `AIGW_REQUEST_TIMEOUT` | per-request timeout                                |
-| `AIGW_MODELSDEV_URL`   | models.dev catalog URL (empty disables price sync) |
-| `AIGW_LSP_CEL_BINARY`  | path to the `cells` CEL language server binary     |
-| `AIGW_MODELSDEV_TTL`   | how long the catalog stays cached, e.g. `6h`       |
-| `AIGW_CORS_ORIGINS`    | comma-separated CORS origins                       |
+| Env var                     | Purpose                                            |
+| --------------------------- | -------------------------------------------------- |
+| `AIGW_CONFIG`               | config file path                                   |
+| `AIGW_SERVER_ADDRESS`       | listen address                                     |
+| `AIGW_ADMIN_TOKEN`          | admin console/API token                            |
+| `AIGW_DATABASE_URL`         | PostgreSQL URL                                     |
+| `AIGW_ENCRYPTION_KEY`       | AES key material for provider secrets              |
+| `AIGW_REQUEST_TIMEOUT`      | per-request timeout                                |
+| `AIGW_MODELSDEV_URL`        | models.dev catalog URL (empty disables price sync) |
+| `AIGW_LSP_CEL_BINARY`       | path to the `cells` CEL language server binary     |
+| `AIGW_MODELSDEV_TTL`        | how long the catalog stays cached, e.g. `6h`       |
+| `AIGW_CORS_ORIGINS`         | comma-separated CORS origins                       |
+| `AIGW_AUDIO_MAX_BODY_BYTES` | audio request body cap, e.g. `67108864`            |
 
 ## Usage
 
@@ -243,10 +259,11 @@ cross-API-schema streaming conversion.
 
 ## Provider configuration → models → routing
 
-An **API schema** is one of `chat.completions`, `responses`, `messages` or
-`interactions` — the request/response shape an upstream speaks. API schemas are
-configured as a single `api_schema` document, **per provider and per model**, never
-per target and never per routing rule:
+An **API schema** is one of the registered wire shapes — `chat.completions`,
+`responses`, `messages`, `interactions` (Kind `llm`), `audio.transcriptions`
+(Kind `asr`) or `audio.speech` (Kind `tts`) — the request/response shape an
+upstream speaks. API schemas are configured as a single `api_schema` document,
+**per provider and per model**, never per target and never per routing rule:
 
 ```json
 "api_schema": {
@@ -451,6 +468,7 @@ All admin endpoints require `Authorization: Bearer <admin_token>`:
 | Method | Path                                                      | Description                                    |
 | ------ | --------------------------------------------------------- | ---------------------------------------------- |
 | GET    | `/api/admin/session`                                      | token check                                    |
+| GET    | `/api/admin/api-schemas`                                  | list registered API schemas                    |
 | GET    | `/api/admin/models`                                       | list provider models                           |
 | GET    | `/api/admin/settings`                                     | read gateway settings                          |
 | PUT    | `/api/admin/settings`                                     | update gateway settings (auto model match)     |
