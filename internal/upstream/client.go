@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gitsang/aigw/internal/apischema"
 	"github.com/gitsang/aigw/internal/store"
 )
 
@@ -252,7 +253,7 @@ func ApplyAuth(h http.Header, target store.RuntimeTarget) {
 			h.Set("Authorization", "Bearer "+target.APIKey)
 		}
 	}
-	if target.APISchema == store.APIMessages && h.Get("anthropic-version") == "" {
+	if target.APISchema == apischema.Messages && h.Get("anthropic-version") == "" {
 		h.Set("anthropic-version", "2023-06-01")
 	}
 }

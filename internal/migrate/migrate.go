@@ -88,6 +88,7 @@ func New(options ...Option) *Migrator {
 			migrateAllowXGoogAPIKeyAuth,
 			migrateDropHealthProbeSchema,
 			migrateDropAppColumns,
+			migrateAudioBilling,
 			recordVersionTask, // Must Stay Last
 		},
 	}

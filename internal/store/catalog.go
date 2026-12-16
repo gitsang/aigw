@@ -7,47 +7,25 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/gitsang/aigw/internal/apischema"
 	"github.com/jackc/pgx/v5"
 )
 
-func IsSupportedAPISchema(name string) bool {
-	switch name {
-	case APIChatCompletions, APIResponses, APIMessages, APIInteractions:
-		return true
-	}
-	return false
-}
-
-func SupportedAPISchemas() []string {
-	return []string{APIChatCompletions, APIResponses, APIMessages, APIInteractions}
-}
-
-func DefaultEndpoint(apiSchema string) string {
-	switch apiSchema {
-	case APIResponses:
-		return "/v1/responses"
-	case APIMessages:
-		return "/v1/messages"
-	case APIInteractions:
-		return "/v1beta/interactions"
-	default:
-		return "/v1/chat/completions"
-	}
-}
-
 func DefaultAPISchema() APISchema {
-	out := make(APISchema, len(SupportedAPISchemas()))
-	for _, name := range SupportedAPISchemas() {
-		out[name] = APISchemaEntry{Enabled: true, Endpoint: DefaultEndpoint(name)}
+	specs := apischema.All()
+	out := make(APISchema, len(specs))
+	for _, spec := range specs {
+		out[spec.ID] = APISchemaEntry{Enabled: spec.DefaultEnabled, Endpoint: spec.DefaultEndpoint}
 	}
 	return out
 }
 
 func (s APISchema) Enabled() []string {
-	out := make([]string, 0, len(s))
-	for _, name := range SupportedAPISchemas() {
-		if entry, ok := s[name]; ok && entry.Enabled {
-			out = append(out, name)
+	specs := apischema.All()
+	out := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		if entry, ok := s[spec.ID]; ok && entry.Enabled {
+			out = append(out, spec.ID)
 		}
 	}
 	return out
@@ -60,7 +38,7 @@ func normalizeAPISchema(in APISchema) (APISchema, error) {
 	out := make(APISchema, len(in))
 	enabled := 0
 	for name, entry := range in {
-		if !IsSupportedAPISchema(name) {
+		if _, ok := apischema.Lookup(name); !ok {
 			return nil, fmt.Errorf("%w: unknown api_schema %q", ErrInvalid, name)
 		}
 		endpoint := strings.TrimSpace(entry.Endpoint)
@@ -78,17 +56,21 @@ func normalizeAPISchema(in APISchema) (APISchema, error) {
 	return out, nil
 }
 
+// ResolveAPISchema merges the model and provider api_schema declarations over
+// the registry. Schemas missing from the effective declaration default to
+// apischema.Spec.DefaultEnabled (LLM enabled, audio disabled).
 func ResolveAPISchema(model, provider APISchema) APISchema {
 	support := model
 	if len(support) == 0 {
 		support = provider
 	}
-	out := make(APISchema, len(SupportedAPISchemas()))
-	for _, name := range SupportedAPISchemas() {
-		enabled := true
-		if len(support) > 0 {
-			declared, ok := support[name]
-			enabled = ok && declared.Enabled
+	specs := apischema.All()
+	out := make(APISchema, len(specs))
+	for _, spec := range specs {
+		name := spec.ID
+		enabled := spec.DefaultEnabled
+		if declared, ok := support[name]; ok {
+			enabled = declared.Enabled
 		}
 		if !enabled {
 			out[name] = APISchemaEntry{}
@@ -104,7 +86,7 @@ func ResolveAPISchema(model, provider APISchema) APISchema {
 			}
 		}
 		if endpoint == "" {
-			endpoint = DefaultEndpoint(name)
+			endpoint = spec.DefaultEndpoint
 		}
 		if !strings.HasPrefix(endpoint, "/") {
 			endpoint = "/" + endpoint
@@ -114,19 +96,28 @@ func ResolveAPISchema(model, provider APISchema) APISchema {
 	return out
 }
 
-func ChooseUpstreamAPISchema(schema APISchema, inbound string) string {
+// ChooseUpstreamAPISchema picks the upstream api_schema for inbound among the
+// schemas the target enables. It reports false when no enabled schema can carry
+// inbound (different Kind), instead of falling back to chat.completions.
+func ChooseUpstreamAPISchema(schema APISchema, inbound string) (string, bool) {
 	supported := schema.Enabled()
 	if len(supported) == 0 {
-		return APIChatCompletions
+		return "", false
 	}
-	if inbound != "" {
-		for _, name := range supported {
-			if name == inbound {
-				return inbound
-			}
+	if inbound == "" {
+		return supported[0], true
+	}
+	for _, name := range supported {
+		if name == inbound {
+			return name, true
 		}
 	}
-	return supported[0]
+	for _, name := range supported {
+		if apischema.CanTranslate(inbound, name) {
+			return name, true
+		}
+	}
+	return "", false
 }
 
 func marshalAPISchema(schema APISchema) []byte {
@@ -152,7 +143,8 @@ const providerModelSelect = `
 SELECT id, provider_id, model_id, display_name, source, api_schema,
        context_window, max_output_tokens,
        cost_currency, cost_input::float8, cost_output::float8,
-       cost_cache_read::float8, cost_cache_write::float8, cost_tiers,
+       cost_cache_read::float8, cost_cache_write::float8,
+       cost_input_per_second::float8, cost_input_per_character::float8, cost_tiers,
        enabled, created_at, updated_at
 FROM provider_models`
 
@@ -162,7 +154,8 @@ func scanProviderModel(row rowScanner) (ProviderModel, error) {
 	err := row.Scan(&m.ID, &m.ProviderID, &m.ModelID, &m.DisplayName, &m.Source,
 		&schema, &m.ContextWindow, &m.MaxOutputTokens,
 		&m.Cost.Currency, &m.Cost.Input, &m.Cost.Output,
-		&m.Cost.CacheRead, &m.Cost.CacheWrite, &tiers,
+		&m.Cost.CacheRead, &m.Cost.CacheWrite,
+		&m.Cost.InputCostPerSecond, &m.Cost.InputCostPerCharacter, &tiers,
 		&m.Enabled, &m.CreatedAt, &m.UpdatedAt)
 	if err != nil {
 		return m, err
@@ -249,11 +242,13 @@ func (s *Store) CreateProviderModel(ctx context.Context, providerID string, in P
 	err = s.pool.QueryRow(ctx, `
 INSERT INTO provider_models (provider_id, model_id, display_name, source, api_schema,
 context_window, max_output_tokens,
-cost_currency, cost_input, cost_output, cost_cache_read, cost_cache_write, cost_tiers, enabled)
-VALUES ($1,$2,$3,'manual',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+cost_currency, cost_input, cost_output, cost_cache_read, cost_cache_write,
+cost_input_per_second, cost_input_per_character, cost_tiers, enabled)
+VALUES ($1,$2,$3,'manual',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
 		providerID, in.ModelID, in.DisplayName, marshalAPISchema(in.APISchema),
 		in.ContextWindow, in.MaxOutputTokens,
 		in.Cost.Currency, in.Cost.Input, in.Cost.Output, in.Cost.CacheRead, in.Cost.CacheWrite,
+		in.Cost.InputCostPerSecond, in.Cost.InputCostPerCharacter,
 		marshalCostTiers(in.Cost.Tiers), enabled).Scan(&id)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
@@ -277,11 +272,13 @@ func (s *Store) UpdateProviderModel(ctx context.Context, providerID, id string, 
 UPDATE provider_models SET model_id=$3, display_name=$4, api_schema=$5,
 context_window=$6, max_output_tokens=$7,
 cost_currency=$8, cost_input=$9, cost_output=$10, cost_cache_read=$11,
-cost_cache_write=$12, cost_tiers=$13, enabled=$14
+cost_cache_write=$12, cost_input_per_second=$13, cost_input_per_character=$14,
+cost_tiers=$15, enabled=$16
 WHERE id=$1 AND provider_id=$2`,
 		id, providerID, in.ModelID, in.DisplayName, marshalAPISchema(in.APISchema),
 		in.ContextWindow, in.MaxOutputTokens,
 		in.Cost.Currency, in.Cost.Input, in.Cost.Output, in.Cost.CacheRead, in.Cost.CacheWrite,
+		in.Cost.InputCostPerSecond, in.Cost.InputCostPerCharacter,
 		marshalCostTiers(in.Cost.Tiers), enabled)
 	if err != nil {
 		return ProviderModel{}, err
@@ -302,10 +299,12 @@ func (s *Store) UpdateProviderModelPricing(ctx context.Context, providerID, id s
 	}
 	cmd, err := s.pool.Exec(ctx, `
 UPDATE provider_models SET cost_currency=$3, cost_input=$4, cost_output=$5,
-cost_cache_read=$6, cost_cache_write=$7, cost_tiers=$8,
-context_window=$9, max_output_tokens=$10
+cost_cache_read=$6, cost_cache_write=$7,
+cost_input_per_second=$8, cost_input_per_character=$9, cost_tiers=$10,
+context_window=$11, max_output_tokens=$12
 WHERE id=$1 AND provider_id=$2`,
 		id, providerID, cost.Currency, cost.Input, cost.Output, cost.CacheRead, cost.CacheWrite,
+		cost.InputCostPerSecond, cost.InputCostPerCharacter,
 		marshalCostTiers(cost.Tiers), contextWindow, maxOutputTokens)
 	if err != nil {
 		return err
@@ -405,7 +404,10 @@ SELECT t.id, t.routing_id, t.role, p.id, p.name, p.base_url, p.auth_type,
        t.weight, t.priority,
        COALESCE(pm.cost_currency,'USD'), COALESCE(pm.cost_input,0)::float8,
        COALESCE(pm.cost_output,0)::float8, COALESCE(pm.cost_cache_read,0)::float8,
-       COALESCE(pm.cost_cache_write,0)::float8, COALESCE(pm.cost_tiers,'[]'::jsonb),
+       COALESCE(pm.cost_cache_write,0)::float8,
+       COALESCE(pm.cost_input_per_second,0)::float8,
+       COALESCE(pm.cost_input_per_character,0)::float8,
+       COALESCE(pm.cost_tiers,'[]'::jsonb),
        p.api_schema,
        COALESCE(pm.model_id,''), COALESCE(pm.api_schema,'{}'::jsonb),
        p.proxy_type, p.proxy_url, p.proxy_username, p.proxy_password_ciphertext,
@@ -420,7 +422,8 @@ WHERE t.id=$1 AND t.enabled=TRUE AND p.enabled=TRUE
 		&t.AuthType, &ct, &headers, &t.TimeoutMS, &t.UpstreamModel,
 		&t.Weight, &t.Priority,
 		&t.Cost.Currency, &t.Cost.Input, &t.Cost.Output,
-		&t.Cost.CacheRead, &t.Cost.CacheWrite, &tiersRaw,
+		&t.Cost.CacheRead, &t.Cost.CacheWrite,
+		&t.Cost.InputCostPerSecond, &t.Cost.InputCostPerCharacter, &tiersRaw,
 		&providerSchemaRaw, &modelID, &modelSchemaRaw,
 		&t.Proxy.Type, &t.Proxy.URL, &t.Proxy.Username, &proxyCT,
 		&t.Retry.Count, &t.Retry.Backoff, &t.Retry.InitialMS, &t.Retry.MaxMS,
@@ -447,8 +450,12 @@ WHERE t.id=$1 AND t.enabled=TRUE AND p.enabled=TRUE
 		t.UpstreamModel = modelID
 	}
 	schema := ResolveAPISchema(decodeAPISchema(modelSchemaRaw), decodeAPISchema(providerSchemaRaw))
-	t.APISchema = ChooseUpstreamAPISchema(schema, inboundAPISchema)
-	t.Endpoint = schema[t.APISchema].Endpoint
+	upstream, ok := ChooseUpstreamAPISchema(schema, inboundAPISchema)
+	if !ok {
+		return t, fmt.Errorf("%w: api_schema %q is not supported by target", ErrNotFound, inboundAPISchema)
+	}
+	t.APISchema = upstream
+	t.Endpoint = schema[upstream].Endpoint
 	return t, nil
 }
 
@@ -466,6 +473,8 @@ func normalizeModelCost(cost ModelCost) (ModelCost, error) {
 	}{
 		{"input", cost.Input}, {"output", cost.Output},
 		{"cache_read", cost.CacheRead}, {"cache_write", cost.CacheWrite},
+		{"input_cost_per_second", cost.InputCostPerSecond},
+		{"input_cost_per_character", cost.InputCostPerCharacter},
 	} {
 		if v.val < 0 {
 			return cost, fmt.Errorf("%w: cost %s must not be negative", ErrInvalid, v.name)

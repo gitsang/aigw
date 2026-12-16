@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -62,8 +63,9 @@ SELECT pm.id, p.id, p.slug, p.name, pm.model_id, pm.display_name, pm.source,
        pm.api_schema, p.api_schema, pm.enabled, p.enabled,
        pm.context_window, pm.max_output_tokens,
        pm.cost_currency, pm.cost_input::float8, pm.cost_output::float8,
-       pm.cost_cache_read::float8, pm.cost_cache_write::float8, pm.cost_tiers,
-       pm.created_at
+       pm.cost_cache_read::float8, pm.cost_cache_write::float8,
+       pm.cost_input_per_second::float8, pm.cost_input_per_character::float8,
+       pm.cost_tiers, pm.created_at
 FROM provider_models pm
 JOIN providers p ON p.id = pm.provider_id
 ORDER BY p.created_at ASC, pm.model_id ASC`)
@@ -86,6 +88,7 @@ ORDER BY p.created_at ASC, pm.model_id ASC`)
 			&displayName, &source, &modelSchemaRaw, &providerSchemaRaw, &modelEnabled, &providerEnabled,
 			&contextWindow, &maxOutputTokens,
 			&cost.Currency, &cost.Input, &cost.Output, &cost.CacheRead, &cost.CacheWrite,
+			&cost.InputCostPerSecond, &cost.InputCostPerCharacter,
 			&tiersRaw, &createdAt); err != nil {
 			return nil, err
 		}
@@ -190,8 +193,9 @@ SELECT pm.id, p.id, p.name, p.base_url, p.auth_type, p.api_key_ciphertext, p.hea
        p.timeout_ms, pm.model_id,
        pm.api_schema, p.api_schema,
        pm.cost_currency, pm.cost_input::float8, pm.cost_output::float8,
-       pm.cost_cache_read::float8, pm.cost_cache_write::float8, pm.cost_tiers,
-       p.proxy_type, p.proxy_url, p.proxy_username, p.proxy_password_ciphertext,
+       pm.cost_cache_read::float8, pm.cost_cache_write::float8,
+       pm.cost_input_per_second::float8, pm.cost_input_per_character::float8,
+       pm.cost_tiers, p.proxy_type, p.proxy_url, p.proxy_username, p.proxy_password_ciphertext,
        p.retry_count, p.retry_backoff, p.retry_initial_ms, p.retry_max_ms,
        p.retry_linear_interval_ms
 FROM provider_models pm
@@ -201,7 +205,8 @@ WHERE pm.id = $1 AND pm.enabled = TRUE AND p.enabled = TRUE`, providerModelID).S
 		&headersRaw, &t.TimeoutMS, &modelID,
 		&modelSchemaRaw, &providerSchemaRaw,
 		&t.Cost.Currency, &t.Cost.Input, &t.Cost.Output,
-		&t.Cost.CacheRead, &t.Cost.CacheWrite, &tiersRaw,
+		&t.Cost.CacheRead, &t.Cost.CacheWrite,
+		&t.Cost.InputCostPerSecond, &t.Cost.InputCostPerCharacter, &tiersRaw,
 		&t.Proxy.Type, &t.Proxy.URL, &t.Proxy.Username, &proxyCT,
 		&t.Retry.Count, &t.Retry.Backoff, &t.Retry.InitialMS, &t.Retry.MaxMS,
 		&t.Retry.LinearDelayMS)
@@ -226,7 +231,11 @@ WHERE pm.id = $1 AND pm.enabled = TRUE AND p.enabled = TRUE`, providerModelID).S
 	t.Weight = 100
 	t.UpstreamModel = modelID
 	schema := ResolveAPISchema(decodeAPISchema(modelSchemaRaw), decodeAPISchema(providerSchemaRaw))
-	t.APISchema = ChooseUpstreamAPISchema(schema, inboundAPISchema)
-	t.Endpoint = schema[t.APISchema].Endpoint
+	upstream, ok := ChooseUpstreamAPISchema(schema, inboundAPISchema)
+	if !ok {
+		return t, fmt.Errorf("%w: api_schema %q is not supported by target", ErrNotFound, inboundAPISchema)
+	}
+	t.APISchema = upstream
+	t.Endpoint = schema[upstream].Endpoint
 	return t, nil
 }

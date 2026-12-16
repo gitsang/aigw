@@ -5,11 +5,6 @@ import (
 )
 
 const (
-	APIChatCompletions = "chat.completions"
-	APIResponses       = "responses"
-	APIMessages        = "messages"
-	APIInteractions    = "interactions"
-
 	RoleLB       = "lb"
 	RoleFallback = "fallback"
 )
@@ -141,12 +136,16 @@ type CostTier struct {
 }
 
 type ModelCost struct {
-	Currency   string     `json:"currency"`
-	Input      float64    `json:"input"`
-	Output     float64    `json:"output"`
-	CacheRead  float64    `json:"cache_read"`
-	CacheWrite float64    `json:"cache_write"`
-	Tiers      []CostTier `json:"tiers"`
+	Currency   string  `json:"currency"`
+	Input      float64 `json:"input"`
+	Output     float64 `json:"output"`
+	CacheRead  float64 `json:"cache_read"`
+	CacheWrite float64 `json:"cache_write"`
+	// InputCostPerSecond is the per-second audio input price (ASR).
+	InputCostPerSecond float64 `json:"input_cost_per_second"`
+	// InputCostPerCharacter is the per-character text input price (TTS).
+	InputCostPerCharacter float64    `json:"input_cost_per_character"`
+	Tiers                 []CostTier `json:"tiers"`
 }
 
 type ProviderModel struct {
@@ -214,6 +213,8 @@ type RequestLog struct {
 	CompletionTokens int       `json:"completion_tokens"`
 	TotalTokens      int       `json:"total_tokens"`
 	Cost             float64   `json:"cost"`
+	AudioSeconds     float64   `json:"audio_seconds"`
+	AudioCharacters  int64     `json:"audio_characters"`
 	Stream           bool      `json:"stream"`
 	AttemptCount     int       `json:"attempt_count"`
 	FallbackUsed     bool      `json:"fallback_used"`

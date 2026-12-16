@@ -740,11 +740,13 @@ func (s *Store) InsertRequestLog(ctx context.Context, l RequestLog) error {
 	_, err := s.pool.Exec(ctx, `
 INSERT INTO request_logs (request_id, api_schema, model, upstream_model, api_key_name,
 provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
-total_tokens, cost, stream, attempt_count, fallback_used, error, client_ip)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+total_tokens, cost, audio_seconds, audio_characters, stream, attempt_count,
+fallback_used, error, client_ip)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
 		l.RequestID, l.APISchema, l.Model, l.UpstreamModel, l.APIKeyName, l.ProviderName,
 		l.RoutingName, l.StatusCode, l.LatencyMS, l.PromptTokens, l.CompletionTokens, l.TotalTokens,
-		l.Cost, l.Stream, l.AttemptCount, l.FallbackUsed, l.Error, l.ClientIP)
+		l.Cost, l.AudioSeconds, l.AudioCharacters, l.Stream, l.AttemptCount,
+		l.FallbackUsed, l.Error, l.ClientIP)
 	return err
 }
 
@@ -800,7 +802,8 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 SELECT id, created_at, request_id, api_schema, model, upstream_model, api_key_name,
        provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
-       total_tokens, cost::float8, stream, attempt_count, fallback_used, error, client_ip
+       total_tokens, cost::float8, audio_seconds::float8, audio_characters,
+       stream, attempt_count, fallback_used, error, client_ip
 FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 		whereSQL, len(args)-1, len(args)), args...)
 	if err != nil {
@@ -812,7 +815,8 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 		var l RequestLog
 		err := rows.Scan(&l.ID, &l.CreatedAt, &l.RequestID, &l.APISchema, &l.Model, &l.UpstreamModel,
 			&l.APIKeyName, &l.ProviderName, &l.RoutingName, &l.StatusCode, &l.LatencyMS,
-			&l.PromptTokens, &l.CompletionTokens, &l.TotalTokens, &l.Cost, &l.Stream,
+			&l.PromptTokens, &l.CompletionTokens, &l.TotalTokens, &l.Cost,
+			&l.AudioSeconds, &l.AudioCharacters, &l.Stream,
 			&l.AttemptCount, &l.FallbackUsed, &l.Error, &l.ClientIP)
 		if err != nil {
 			return nil, 0, err

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gitsang/aigw/internal/apischema"
 	"github.com/gitsang/aigw/internal/store"
 )
 
@@ -28,7 +29,7 @@ func (c *Client) ListModels(ctx context.Context, provider store.Provider, apiKey
 	}
 	req.Header.Set("Accept", "application/json")
 	ApplyAuth(req.Header, store.RuntimeTarget{
-		AuthType: provider.AuthType, APIKey: apiKey, APISchema: store.APIChatCompletions,
+		AuthType: provider.AuthType, APIKey: apiKey, APISchema: apischema.ChatCompletions,
 	})
 	for k, v := range headers {
 		if isSafeHeader(k) {

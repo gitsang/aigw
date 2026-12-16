@@ -173,7 +173,8 @@ const backupProviderModelSelect = `
 SELECT id, provider_id, model_id, display_name, source, api_schema,
        context_window, max_output_tokens,
        cost_currency, cost_input::float8, cost_output::float8,
-       cost_cache_read::float8, cost_cache_write::float8, cost_tiers,
+       cost_cache_read::float8, cost_cache_write::float8,
+       cost_input_per_second::float8, cost_input_per_character::float8, cost_tiers,
        enabled, created_at
 FROM provider_models ORDER BY created_at ASC, id ASC`
 
@@ -271,7 +272,8 @@ func (s *Store) exportProviderModels(ctx context.Context) ([]BackupProviderModel
 		if err := rows.Scan(&m.ID, &m.ProviderID, &m.ModelID, &m.DisplayName, &m.Source,
 			&schema, &m.ContextWindow, &m.MaxOutputTokens,
 			&m.Cost.Currency, &m.Cost.Input, &m.Cost.Output,
-			&m.Cost.CacheRead, &m.Cost.CacheWrite, &tiers,
+			&m.Cost.CacheRead, &m.Cost.CacheWrite,
+			&m.Cost.InputCostPerSecond, &m.Cost.InputCostPerCharacter, &tiers,
 			&enabled, &createdAt); err != nil {
 			return nil, err
 		}
@@ -782,13 +784,15 @@ func insertBackupProviderModel(ctx context.Context, tx pgx.Tx, m BackupProviderM
 	_, err = tx.Exec(ctx, `
 INSERT INTO provider_models (id, provider_id, model_id, display_name, source, api_schema,
 context_window, max_output_tokens,
-cost_currency, cost_input, cost_output, cost_cache_read, cost_cache_write, cost_tiers,
+cost_currency, cost_input, cost_output, cost_cache_read, cost_cache_write,
+cost_input_per_second, cost_input_per_character, cost_tiers,
 enabled, created_at, updated_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
-        COALESCE($16::timestamptz, now()), COALESCE($16::timestamptz, now()))`,
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
+        COALESCE($18::timestamptz, now()), COALESCE($18::timestamptz, now()))`,
 		normID(m.ID), normID(m.ProviderID), m.ModelID, m.DisplayName,
 		source, marshalAPISchema(schema), m.ContextWindow, m.MaxOutputTokens,
 		cost.Currency, cost.Input, cost.Output, cost.CacheRead, cost.CacheWrite,
+		cost.InputCostPerSecond, cost.InputCostPerCharacter,
 		marshalCostTiers(cost.Tiers), boolOr(m.Enabled, true), timeOrNow(m.CreatedAt))
 	if err != nil {
 		return mapBackupErr(err, "provider model (id or model_id)")
