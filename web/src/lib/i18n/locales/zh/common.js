@@ -17,7 +17,8 @@ export default {
     refresh: '刷新',
     reload: '重新加载',
     search: '搜索',
-    reset: '重置'
+    reset: '重置',
+    apply: '应用'
   },
   state: {
     loading: '加载中…',

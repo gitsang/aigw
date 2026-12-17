@@ -24,10 +24,8 @@ export default {
     month: 'This Month',
     custom: 'Custom range',
     picker: 'Select time range',
-    from: 'Start (local time · seconds)',
-    to: 'End (local time · seconds)',
-    apply: 'Apply range',
-    customHint: 'Precise to the second, interpreted in your local timezone.',
+    from: 'Start',
+    to: 'End',
     invalidEmpty: 'Pick both a start and an end date-time.',
     invalidOrder: 'The end must not be before the start.'
   },

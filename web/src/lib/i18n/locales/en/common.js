@@ -17,7 +17,8 @@ export default {
     refresh: 'Refresh',
     reload: 'Reload',
     search: 'Search',
-    reset: 'Reset'
+    reset: 'Reset',
+    apply: 'Apply'
   },
   state: {
     loading: 'Loading…',

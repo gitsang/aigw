@@ -1,7 +1,7 @@
 <script>
 	import { Popover as PopoverPrimitive } from "bits-ui";
 
-	let { ...restProps } = $props();
+	let { open = $bindable(false), ...restProps } = $props();
 </script>
 
-<PopoverPrimitive.Root {...restProps} />
+<PopoverPrimitive.Root bind:open {...restProps} />

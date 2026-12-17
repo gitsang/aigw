@@ -23,10 +23,8 @@ export default {
     month: '本月',
     custom: '自定义范围',
     picker: '选择时间范围',
-    from: '开始（本地时间 · 精确到秒）',
-    to: '结束（本地时间 · 精确到秒）',
-    apply: '应用范围',
-    customHint: '精确到秒，按本地时区解释。',
+    from: '开始',
+    to: '结束',
     invalidEmpty: '请同时选择开始和结束时间。',
     invalidOrder: '结束时间不能早于开始时间。'
   },

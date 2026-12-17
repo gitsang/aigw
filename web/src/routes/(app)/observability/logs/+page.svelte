@@ -245,11 +245,8 @@
       </span>
     </div>
 
-    <form
-      class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-start"
-      onsubmit={applyFilters}
-    >
-      <div title={t('logs.table.searchHint')}>
+    <form class="flex items-center gap-2" onsubmit={applyFilters}>
+      <div class="min-w-0 flex-1" title={t('logs.table.searchHint')}>
         <CelEditor
           id="logs-search"
           env="logs"
@@ -257,8 +254,8 @@
           placeholder={t('logs.table.searchPlaceholder')}
         />
       </div>
-      <Button type="submit" disabled={loading}>{t('common.action.search')}</Button>
-      <Button type="button" variant="ghost" onclick={resetFilters}>
+      <Button type="submit" size="sm" disabled={loading}>{t('common.action.search')}</Button>
+      <Button type="button" size="sm" variant="outline" onclick={resetFilters}>
         {t('common.action.reset')}
       </Button>
     </form>
