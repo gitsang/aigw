@@ -205,10 +205,14 @@ type RequestLog struct {
 	Model            string    `json:"model"`
 	UpstreamModel    string    `json:"upstream_model"`
 	APIKeyName       string    `json:"api_key_name"`
+	APIKeyID         string    `json:"api_key_id"`
 	ProviderName     string    `json:"provider_name"`
+	ProviderID       string    `json:"provider_id"`
 	RoutingName      string    `json:"routing_name"`
+	RoutingID        string    `json:"routing_id"`
 	StatusCode       int       `json:"status_code"`
 	LatencyMS        int       `json:"latency_ms"`
+	TTFTMS           int       `json:"ttft_ms"`
 	PromptTokens     int       `json:"prompt_tokens"`
 	CompletionTokens int       `json:"completion_tokens"`
 	TotalTokens      int       `json:"total_tokens"`

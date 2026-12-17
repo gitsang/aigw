@@ -89,6 +89,7 @@ func New(options ...Option) *Migrator {
 			migrateDropHealthProbeSchema,
 			migrateDropAppColumns,
 			migrateAudioBilling,
+			migrateRequestLogTTFTAndIDs,
 			recordVersionTask, // Must Stay Last
 		},
 	}

@@ -102,6 +102,10 @@ CREATE TABLE IF NOT EXISTS request_logs (
     routing_name TEXT NOT NULL DEFAULT '',
     status_code INTEGER NOT NULL DEFAULT 0,
     latency_ms INTEGER NOT NULL DEFAULT 0,
+    ttft_ms INTEGER NOT NULL DEFAULT 0 CHECK (ttft_ms >= 0),
+    api_key_id UUID,
+    routing_id UUID,
+    provider_id UUID,
     prompt_tokens INTEGER NOT NULL DEFAULT 0,
     completion_tokens INTEGER NOT NULL DEFAULT 0,
     total_tokens INTEGER NOT NULL DEFAULT 0,
@@ -155,6 +159,12 @@ ALTER TABLE provider_models ADD COLUMN IF NOT EXISTS cost_cache_read NUMERIC(14,
 ALTER TABLE provider_models ADD COLUMN IF NOT EXISTS cost_cache_write NUMERIC(14,6) NOT NULL DEFAULT 0;
 ALTER TABLE provider_models ADD COLUMN IF NOT EXISTS cost_tiers JSONB NOT NULL DEFAULT '[]'::jsonb;
 
+ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS ttft_ms INTEGER NOT NULL DEFAULT 0
+    CHECK (ttft_ms >= 0);
+ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS api_key_id UUID;
+ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS routing_id UUID;
+ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS provider_id UUID;
+
 ALTER TABLE routings ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 ALTER TABLE routings ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';
 ALTER TABLE routings ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
@@ -168,6 +178,8 @@ CREATE INDEX IF NOT EXISTS idx_provider_models_provider_id ON provider_models(pr
 CREATE INDEX IF NOT EXISTS idx_request_logs_created_at ON request_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_request_logs_model ON request_logs(model);
 CREATE INDEX IF NOT EXISTS idx_request_logs_api_schema ON request_logs(api_schema);
+CREATE INDEX IF NOT EXISTS idx_request_logs_api_key_id ON request_logs(api_key_id);
+CREATE INDEX IF NOT EXISTS idx_request_logs_provider_id ON request_logs(provider_id);
 CREATE INDEX IF NOT EXISTS idx_routing_targets_routing_id ON routing_targets(routing_id);
 CREATE INDEX IF NOT EXISTS idx_routing_targets_provider_id ON routing_targets(provider_id);
 

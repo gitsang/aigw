@@ -57,6 +57,10 @@ type attemptState struct {
 	ttsResp        translate.TTSResponse
 	ttsStream      io.ReadCloser
 	ttsContentType string
+	// ttftMS is the time from handler entry to the first streamed downstream
+	// event of the attempt that won; 0 when the request did not stream.
+	ttftMS   int
+	ttftSeen bool
 }
 
 // inboundKind resolves the api_schema id to its translation kind.
@@ -212,9 +216,10 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 
 		logEntry := store.RequestLog{
 			RequestID: requestID, APISchema: apiSchema, Model: model,
-			APIKeyName: apiKey.Name, RoutingName: routing.Name, Stream: stream,
-			AttemptCount: len(result.Attempts), FallbackUsed: result.FallbackUsed,
-			ClientIP: clientIP(r),
+			APIKeyName: apiKey.Name, APIKeyID: apiKey.ID,
+			RoutingName: routing.Name, RoutingID: routing.ID,
+			Stream: stream, AttemptCount: len(result.Attempts),
+			FallbackUsed: result.FallbackUsed, ClientIP: clientIP(r),
 		}
 		status := 0
 		if result.Err == nil {
@@ -233,9 +238,13 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 			if state.target.ProviderName != "" {
 				logEntry.ProviderName = state.target.ProviderName
 			}
+			if state.target.ProviderID != "" {
+				logEntry.ProviderID = state.target.ProviderID
+			}
 			if state.target.UpstreamModel != "" {
 				logEntry.UpstreamModel = state.target.UpstreamModel
 			}
+			logEntry.TTFTMS = state.ttftMS
 			usage := state.usage
 			logEntry.PromptTokens = usage.PromptTokens
 			logEntry.CompletionTokens = usage.CompletionTokens
@@ -276,7 +285,7 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 		}
 
 		if stream {
-			status = a.streamResponse(w, r, apiSchema, llmReq, state)
+			status = a.streamResponse(w, r, apiSchema, llmReq, state, start)
 			return
 		}
 		downstream, err := translate.BuildResponse(apiSchema, state.parsed, llmReq.Model)
@@ -570,7 +579,7 @@ func (a *App) attemptResolved(ctx context.Context, req translate.Request, runtim
 	return router.AttemptOutcome{Success: true, StatusCode: http.StatusOK}
 }
 
-func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiSchema string, req translate.Request, state *attemptState) int {
+func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiSchema string, req translate.Request, state *attemptState, start time.Time) int {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeGatewayError(w, apiSchema, http.StatusInternalServerError, "gateway_error", "streaming is not supported by the server")
@@ -588,6 +597,12 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiSchema s
 	status := http.StatusOK
 
 	writeEvents := func(events []sse.Event) {
+		if len(events) > 0 && !state.ttftSeen {
+			// First downstream event of this stream: that is the caller's
+			// time to first token.
+			state.ttftSeen = true
+			state.ttftMS = int(time.Since(start).Milliseconds())
+		}
 		for _, ev := range events {
 			if err := writer.WriteEvent(ev.Event, ev.Data); err != nil {
 				return

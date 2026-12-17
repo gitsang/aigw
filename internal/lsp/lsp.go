@@ -252,6 +252,9 @@ variables:
   - name: latency_ms
     type: int
     description: End-to-end latency in milliseconds.
+  - name: ttft_ms
+    type: int
+    description: Time to first streamed token in milliseconds (0 when not streamed).
   - name: prompt_tokens
     type: int
     description: Input tokens.

@@ -741,12 +741,13 @@ func (s *Store) InsertRequestLog(ctx context.Context, l RequestLog) error {
 INSERT INTO request_logs (request_id, api_schema, model, upstream_model, api_key_name,
 provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
 total_tokens, cost, audio_seconds, audio_characters, stream, attempt_count,
-fallback_used, error, client_ip)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+fallback_used, error, client_ip, ttft_ms, api_key_id, routing_id, provider_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,
+nullif($22,'')::uuid, nullif($23,'')::uuid, nullif($24,'')::uuid)`,
 		l.RequestID, l.APISchema, l.Model, l.UpstreamModel, l.APIKeyName, l.ProviderName,
 		l.RoutingName, l.StatusCode, l.LatencyMS, l.PromptTokens, l.CompletionTokens, l.TotalTokens,
 		l.Cost, l.AudioSeconds, l.AudioCharacters, l.Stream, l.AttemptCount,
-		l.FallbackUsed, l.Error, l.ClientIP)
+		l.FallbackUsed, l.Error, l.ClientIP, l.TTFTMS, l.APIKeyID, l.RoutingID, l.ProviderID)
 	return err
 }
 
@@ -801,9 +802,11 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 	args = append(args, f.Limit, f.Offset)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 SELECT id, created_at, request_id, api_schema, model, upstream_model, api_key_name,
-       provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
-       total_tokens, cost::float8, audio_seconds::float8, audio_characters,
-       stream, attempt_count, fallback_used, error, client_ip
+       COALESCE(api_key_id::text, ''), provider_name, COALESCE(provider_id::text, ''),
+       routing_name, COALESCE(routing_id::text, ''), status_code, latency_ms, ttft_ms,
+       prompt_tokens, completion_tokens, total_tokens, cost::float8,
+       audio_seconds::float8, audio_characters, stream, attempt_count, fallback_used,
+       error, client_ip
 FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 		whereSQL, len(args)-1, len(args)), args...)
 	if err != nil {
@@ -814,7 +817,8 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 	for rows.Next() {
 		var l RequestLog
 		err := rows.Scan(&l.ID, &l.CreatedAt, &l.RequestID, &l.APISchema, &l.Model, &l.UpstreamModel,
-			&l.APIKeyName, &l.ProviderName, &l.RoutingName, &l.StatusCode, &l.LatencyMS,
+			&l.APIKeyName, &l.APIKeyID, &l.ProviderName, &l.ProviderID,
+			&l.RoutingName, &l.RoutingID, &l.StatusCode, &l.LatencyMS, &l.TTFTMS,
 			&l.PromptTokens, &l.CompletionTokens, &l.TotalTokens, &l.Cost,
 			&l.AudioSeconds, &l.AudioCharacters, &l.Stream,
 			&l.AttemptCount, &l.FallbackUsed, &l.Error, &l.ClientIP)

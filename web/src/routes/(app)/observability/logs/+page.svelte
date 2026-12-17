@@ -25,19 +25,22 @@
   import RangePicker from '$lib/components/app/range-picker.svelte';
 
   const COLUMNS = [
-    { key: 'time', labelKey: 'logs.table.column.time', width: 140, min: 90 },
-    { key: 'routing', labelKey: 'logs.table.column.routing', width: 130, min: 80 },
-    { key: 'model', labelKey: 'logs.table.column.model', width: 230, min: 130 },
-    { key: 'api_schema', labelKey: 'logs.table.column.apiSchema', width: 140, min: 90 },
-    { key: 'api_key', labelKey: 'logs.table.column.apiKey', width: 150, min: 90 },
-    { key: 'latency', labelKey: 'logs.table.column.latency', width: 90, min: 70, align: 'right' },
-    { key: 'tokens', labelKey: 'logs.table.column.usage', width: 130, min: 90, align: 'right' },
-    { key: 'cost', labelKey: 'logs.table.column.cost', width: 100, min: 70, align: 'right' },
-    { key: 'status', labelKey: 'logs.table.column.status', width: 100, min: 70 },
-    { key: 'attempt_count', labelKey: 'logs.table.column.attemptCount', width: 90, min: 70 }
+    { key: 'time', labelKey: 'logs.table.column.time', width: 138, min: 95 },
+    { key: 'routing', labelKey: 'logs.table.column.routing', width: 96, min: 80 },
+    { key: 'request_model', labelKey: 'logs.table.column.requestModel', width: 112, min: 95 },
+    { key: 'routed_model', labelKey: 'logs.table.column.model', width: 132, min: 115 },
+    { key: 'api_schema', labelKey: 'logs.table.column.apiSchema', width: 156, min: 110 },
+    { key: 'api_key', labelKey: 'logs.table.column.apiKey', width: 112, min: 90 },
+    { key: 'latency', labelKey: 'logs.table.column.latency', width: 158, min: 115, align: 'right' },
+    { key: 'usage', labelKey: 'logs.table.column.usage', width: 100, min: 85, align: 'right' },
+    { key: 'cost', labelKey: 'logs.table.column.cost', width: 88, min: 70, align: 'right' },
+    { key: 'status', labelKey: 'logs.table.column.status', width: 74, min: 70 },
+    { key: 'attempt_count', labelKey: 'logs.table.column.attemptCount', width: 74, min: 70 }
   ];
   const DEFAULT_WIDTHS = Object.fromEntries(COLUMNS.map((col) => [col.key, col.width]));
-  const WIDTHS_STORAGE_KEY = 'aigw_logs_table_columns';
+  // v2: column keys changed shape (split request/routed model, usage), so old
+  // saved widths no longer describe this table. They are simply re-defaulted.
+  const WIDTHS_STORAGE_KEY = 'aigw_logs_table_columns_v2';
   const MAX_COLUMN_WIDTH = 720;
 
   let range = $state(DEFAULT_RANGE);
@@ -192,9 +195,35 @@
 
   const isOk = (code) => code >= 200 && code < 400;
 
-  function modelTarget(log) {
-    const target = log.upstream_model || log.model || '—';
-    return log.provider_name ? `-> ${log.provider_name}/${target}` : `-> ${target}`;
+  // Routed model: what the request was finally rewritten to. Falls back to the
+  // requested model when the upstream kept it unchanged.
+  function routedModel(log) {
+    return log.upstream_model || log.model || '—';
+  }
+
+  function routedProvider(log) {
+    return log.provider_name ? `-> ${log.provider_name}` : '—';
+  }
+
+  // Generation speed only makes sense for a streamed LLM response: completion
+  // tokens produced after the first token, over the remaining time.
+  function tokensPerSecond(log) {
+    const ttft = Number(log.ttft_ms);
+    const generateMs = Number(log.latency_ms) - ttft;
+    const tokens = Number(log.completion_tokens);
+    if (!(ttft > 0) || !(generateMs > 0) || !(tokens > 0)) return null;
+    const speed = (tokens * 1000) / generateMs;
+    return speed >= 100
+      ? fmtNumber(speed, { maximumFractionDigits: 0 })
+      : fmtNumber(speed, { maximumFractionDigits: 1 });
+  }
+
+  // Second latency line: TTFT, plus generation speed when it is derivable.
+  function latencyNote(log) {
+    const parts = [t('logs.table.ttft', { value: fmtLatency(log.ttft_ms) })];
+    const speed = tokensPerSecond(log);
+    if (speed) parts.push(t('logs.table.speed', { value: speed }));
+    return parts.join(' · ');
   }
 
   // Audio requests report seconds (ASR) or characters (TTS) instead of tokens.
@@ -326,8 +355,11 @@
               </Table.Cell>
               <Table.Cell class="overflow-hidden">
                 <div class="truncate font-mono text-[11px] font-medium">{log.model}</div>
+              </Table.Cell>
+              <Table.Cell class="overflow-hidden">
+                <div class="truncate font-mono text-[11px] font-medium">{routedModel(log)}</div>
                 <div class="truncate font-mono text-[10px] text-muted-foreground">
-                  {modelTarget(log)}
+                  {routedProvider(log)}
                 </div>
               </Table.Cell>
               <Table.Cell class="overflow-hidden">
@@ -342,7 +374,12 @@
                 <div class="truncate text-[11px]">{log.api_key_name || '—'}</div>
               </Table.Cell>
               <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
-                {fmtLatency(log.latency_ms)}
+                <div>{fmtLatency(log.latency_ms)}</div>
+                {#if log.ttft_ms > 0}
+                  <div class="truncate text-[10px] text-muted-foreground">
+                    {latencyNote(log)}
+                  </div>
+                {/if}
               </Table.Cell>
               <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
                 {#if usageKind(log) === 'asr'}

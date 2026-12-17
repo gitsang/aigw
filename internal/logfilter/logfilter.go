@@ -76,6 +76,7 @@ var fields = map[string]field{
 	"stream":            {column: "stream", kind: kindBool},
 	"fallback":          {column: "fallback_used", kind: kindBool},
 	"latency_ms":        {column: "latency_ms", kind: kindInt},
+	"ttft_ms":           {column: "ttft_ms", kind: kindInt},
 	"prompt_tokens":     {column: "prompt_tokens", kind: kindInt},
 	"completion_tokens": {column: "completion_tokens", kind: kindInt},
 	"total_tokens":      {column: "total_tokens", kind: kindInt},

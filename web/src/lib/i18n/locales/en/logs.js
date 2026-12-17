@@ -67,22 +67,24 @@ export default {
     pageInfo: 'Page {page} of {pages} · {limit} per page',
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint:
-      'CEL filter over request logs: model, upstream_model, provider, routing, api_key, api_schema, status, latency_ms, cost, time, ...',
+      'CEL filter over request logs: model, upstream_model, provider, routing, api_key, api_schema, status, latency_ms, ttft_ms, cost, time, ...',
     audioSeconds: '{value} audio seconds',
     audioCharacters: '{value} audio characters',
     column: {
       time: 'Time',
       routing: 'Routing',
+      requestModel: 'Request Model',
       model: 'Model / Provider',
       apiSchema: 'API Schema',
       apiKey: 'API Key',
       latency: 'Latency',
-      tokens: 'Tokens',
       usage: 'Usage',
       cost: 'Cost',
       status: 'Status',
-      attemptCount: 'Attempt Count'
+      attemptCount: 'Attempt'
     },
+    ttft: 'TTFT {value}',
+    speed: '{value} tok/s',
     resizeColumn: 'Drag to resize column',
     fallback: 'fallback',
     stream: 'stream',

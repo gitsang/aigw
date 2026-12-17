@@ -64,22 +64,24 @@ export default {
     pageInfo: '第 {page} / {pages} 页 · 每页 {limit} 条',
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint:
-      '基于 CEL 的日志过滤：model、upstream_model、provider、routing、api_key、api_schema、status、latency_ms、cost、time 等字段',
+      '基于 CEL 的日志过滤：model、upstream_model、provider、routing、api_key、api_schema、status、latency_ms、ttft_ms、cost、time 等字段',
     audioSeconds: '{value} 秒音频',
     audioCharacters: '{value} 音频字符',
     column: {
       time: '时间',
       routing: '路由',
+      requestModel: '请求 Model',
       model: 'Model / Provider',
       apiSchema: 'API Schema',
       apiKey: 'API Key',
       latency: '延迟',
-      tokens: 'Tokens',
       usage: '用量',
       cost: '成本',
       status: '状态',
-      attemptCount: '尝试次数'
+      attemptCount: '尝试'
     },
+    ttft: 'TTFT {value}',
+    speed: '{value} tok/s',
     resizeColumn: '拖动调整列宽',
     fallback: 'fallback',
     stream: 'stream',
