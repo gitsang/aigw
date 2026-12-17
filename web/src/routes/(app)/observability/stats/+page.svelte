@@ -32,6 +32,7 @@
   import PageHeader from '$lib/components/app/page-header.svelte';
   import CelEditor from '$lib/components/app/cel-editor.svelte';
   import StatCard from '$lib/components/app/stat-card.svelte';
+  import Gauge from '$lib/components/app/gauge.svelte';
   import StatusBadge from '$lib/components/app/status-badge.svelte';
   import RangePicker from '$lib/components/app/range-picker.svelte';
 
@@ -116,6 +117,38 @@
   const maxRequests = $derived(Math.max(1, ...topByRequests.map((row) => row.requests)));
   const maxTokens = $derived(Math.max(1, ...topByTokens.map((row) => row.tokens)));
   const maxCost = $derived(Math.max(1, ...topByCost.map((row) => row.cost)));
+
+  // The three model distributions share one card layout, differing only in the
+  // metric they rank by and how that metric is formatted.
+  const modelCards = $derived([
+    {
+      titleKey: 'logs.models.byRequests.title',
+      descriptionKey: 'logs.models.byRequests.description',
+      rows: topByRequests,
+      metric: 'requests',
+      max: maxRequests,
+      format: fmtNumber,
+      icon: ActivityIcon
+    },
+    {
+      titleKey: 'logs.models.byTokens.title',
+      descriptionKey: 'logs.models.byTokens.description',
+      rows: topByTokens,
+      metric: 'tokens',
+      max: maxTokens,
+      format: fmtNumber,
+      icon: HashIcon
+    },
+    {
+      titleKey: 'logs.models.byCost.title',
+      descriptionKey: 'logs.models.byCost.description',
+      rows: topByCost,
+      metric: 'cost',
+      max: maxCost,
+      format: fmtCost,
+      icon: CoinsIcon
+    }
+  ]);
 
   const costConfig = $derived({
     cost: { label: t('logs.charts.cost.title'), color: 'var(--chart-3)' }
@@ -634,43 +667,19 @@
       {#if loading && !stats}
         <Skeleton class="h-[210px] w-full" />
       {:else if stats}
-        <div class="flex h-[210px] w-full flex-col items-center justify-center gap-2">
-          <div class="relative w-full max-w-[240px]">
-            <svg
-              viewBox="0 0 120 68"
-              class="h-auto w-full"
-              role="img"
-              aria-label={t('logs.charts.cache.title')}
-            >
-              <path
-                d="M 10 58 A 50 50 0 0 1 110 58"
-                fill="none"
-                stroke="var(--muted)"
-                stroke-width="10"
-                stroke-linecap="round"
-              />
-              <path
-                d="M 10 58 A 50 50 0 0 1 110 58"
-                fill="none"
-                stroke={cachePct > 0 ? "var(--chart-2)" : "none"}
-                stroke-width="10"
-                stroke-linecap="round"
-                pathLength="100"
-                stroke-dasharray={cachePct > 0 ? `${cachePct.toFixed(2)} 100` : undefined}
-              />
-            </svg>
-            <div class="absolute inset-0 flex items-end justify-center pb-[8%]">
-              <span class="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                {cachePct.toFixed(1)}%
-              </span>
-            </div>
-          </div>
-          <div class="text-[11px] tabular-nums text-muted-foreground">
-            {t('logs.charts.cache.cachedPrompt', {
-              cached: fmtNumber(stats?.cache_read_tokens),
-              prompt: fmtNumber(stats?.prompt_tokens)
-            })}
-          </div>
+        <Gauge
+          value={cacheRate}
+          max={1}
+          label={t('logs.charts.cache.title')}
+          config={{
+            value: { label: t('logs.charts.cache.title'), color: 'var(--chart-2)' }
+          }}
+        />
+        <div class="mt-2 text-center text-[11px] tabular-nums text-muted-foreground">
+          {t('logs.charts.cache.cachedPrompt', {
+            cached: fmtNumber(stats?.cache_read_tokens),
+            prompt: fmtNumber(stats?.prompt_tokens)
+          })}
         </div>
       {:else}
         <Empty.Root class="h-[210px] border">
@@ -685,106 +694,38 @@
 </section>
 
 <section class="grid gap-2.5 lg:grid-cols-3">
-  <Card.Root class="gap-2">
-    <Card.Header>
-      <div class="space-y-0.5">
-        <Card.Title class="text-sm">{t('logs.models.byRequests.title')}</Card.Title>
-        <Card.Description class="text-[11px]">
-          {t('logs.models.byRequests.description')}
-        </Card.Description>
-      </div>
-    </Card.Header>
-    <Card.Content>
-      {#if topByRequests.length}
-        <div class="space-y-2.5">
-          {#each topByRequests as row (row.model)}
-            <div class="space-y-1">
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="truncate font-mono text-[11px] text-foreground">{row.model}</span>
-                <span class="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                  {fmtNumber(row.requests)}
-                </span>
-              </div>
-              <Progress value={percent(row.requests, maxRequests)} class="h-1.5" />
-            </div>
-          {/each}
+  {#each modelCards as card (card.titleKey)}
+    <Card.Root class="gap-2">
+      <Card.Header>
+        <div class="space-y-0.5">
+          <Card.Title class="text-sm">{t(card.titleKey)}</Card.Title>
+          <Card.Description class="text-[11px]">{t(card.descriptionKey)}</Card.Description>
         </div>
-      {:else}
-        <Empty.Root class="border py-8">
-          <Empty.Header>
-            <Empty.Media variant="icon"><ActivityIcon /></Empty.Media>
-            <Empty.Title>{t('logs.models.emptyTitle')}</Empty.Title>
-          </Empty.Header>
-        </Empty.Root>
-      {/if}
-    </Card.Content>
-  </Card.Root>
-
-  <Card.Root class="gap-2">
-    <Card.Header>
-      <div class="space-y-0.5">
-        <Card.Title class="text-sm">{t('logs.models.byTokens.title')}</Card.Title>
-        <Card.Description class="text-[11px]">
-          {t('logs.models.byTokens.description')}
-        </Card.Description>
-      </div>
-    </Card.Header>
-    <Card.Content>
-      {#if topByTokens.length}
-        <div class="space-y-2.5">
-          {#each topByTokens as row (row.model)}
-            <div class="space-y-1">
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="truncate font-mono text-[11px] text-foreground">{row.model}</span>
-                <span class="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                  {fmtNumber(row.tokens)}
-                </span>
+      </Card.Header>
+      <Card.Content>
+        {#if card.rows.length}
+          <div class="space-y-2.5">
+            {#each card.rows as row (row.model)}
+              <div class="space-y-1">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="truncate font-mono text-[11px] text-foreground">{row.model}</span>
+                  <span class="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                    {card.format(row[card.metric])}
+                  </span>
+                </div>
+                <Progress value={percent(row[card.metric], card.max)} class="h-1.5" />
               </div>
-              <Progress value={percent(row.tokens, maxTokens)} class="h-1.5" />
-            </div>
-          {/each}
-        </div>
-      {:else}
-        <Empty.Root class="border py-8">
-          <Empty.Header>
-            <Empty.Media variant="icon"><HashIcon /></Empty.Media>
-            <Empty.Title>{t('logs.models.emptyTitle')}</Empty.Title>
-          </Empty.Header>
-        </Empty.Root>
-      {/if}
-    </Card.Content>
-  </Card.Root>
-
-  <Card.Root class="gap-2">
-    <Card.Header>
-      <div class="space-y-0.5">
-        <Card.Title class="text-sm">{t('logs.models.byCost.title')}</Card.Title>
-        <Card.Description class="text-[11px]">{t('logs.models.byCost.description')}</Card.Description>
-      </div>
-    </Card.Header>
-    <Card.Content>
-      {#if topByCost.length}
-        <div class="space-y-2.5">
-          {#each topByCost as row (row.model)}
-            <div class="space-y-1">
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="truncate font-mono text-[11px] text-foreground">{row.model}</span>
-                <span class="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                  {fmtCost(row.cost)}
-                </span>
-              </div>
-              <Progress value={percent(row.cost, maxCost)} class="h-1.5" />
-            </div>
-          {/each}
-        </div>
-      {:else}
-        <Empty.Root class="border py-8">
-          <Empty.Header>
-            <Empty.Media variant="icon"><CoinsIcon /></Empty.Media>
-            <Empty.Title>{t('logs.models.emptyTitle')}</Empty.Title>
-          </Empty.Header>
-        </Empty.Root>
-      {/if}
-    </Card.Content>
-  </Card.Root>
+            {/each}
+          </div>
+        {:else}
+          <Empty.Root class="border py-8">
+            <Empty.Header>
+              <Empty.Media variant="icon"><Card.icon /></Empty.Media>
+              <Empty.Title>{t('logs.models.emptyTitle')}</Empty.Title>
+            </Empty.Header>
+          </Empty.Root>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+  {/each}
 </section>
