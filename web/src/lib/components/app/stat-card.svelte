@@ -6,10 +6,13 @@
     label = '',
     value = '',
     hint = '',
+    lines = [],
     icon: Icon = undefined,
     trend = '',
     class: className
   } = $props();
+
+  const subLines = $derived([...(hint ? [hint] : []), ...(lines ?? []).filter(Boolean)]);
 </script>
 
 <Card.Root class={cn('gap-0', className)}>
@@ -21,9 +24,9 @@
       <div class="truncate text-xl font-semibold tracking-tight tabular-nums text-foreground">
         {value}
       </div>
-      {#if hint}
-        <div class="truncate text-[11px] text-muted-foreground">{hint}</div>
-      {/if}
+      {#each subLines as line, index (index)}
+        <div class="truncate text-[11px] text-muted-foreground">{line}</div>
+      {/each}
     </div>
     {#if Icon}
       <div

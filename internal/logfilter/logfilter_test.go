@@ -160,6 +160,22 @@ func TestCompileAudioFields(t *testing.T) {
 	}
 }
 
+func TestCompileCacheReadTokens(t *testing.T) {
+	// cache_read_tokens is persisted on request_logs as an int (int4), so it
+	// compares as a plain numeric column like prompt_tokens.
+	f, err := Compile(`cache_read_tokens > 0 && cache_read_tokens <= prompt_tokens`)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	want := "((cache_read_tokens > $1) AND (cache_read_tokens <= prompt_tokens))"
+	if got := f.Clause; got != want {
+		t.Fatalf("Clause = %q, want %q", got, want)
+	}
+	if len(f.Args) != 1 || f.Args[0] != int64(0) {
+		t.Fatalf("Args = %#v", f.Args)
+	}
+}
+
 func TestCompileRejectsInvalidExpression(t *testing.T) {
 	for _, expr := range []string{
 		`model ==`,

@@ -270,6 +270,9 @@ variables:
   - name: completion_tokens
     type: int
     description: Output tokens.
+  - name: cache_read_tokens
+    type: int
+    description: Prompt tokens served from the upstream prompt cache.
   - name: total_tokens
     type: int
     description: Total tokens.

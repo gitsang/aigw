@@ -31,33 +31,80 @@ export default {
   },
   stats: {
     totalRequests: 'Total requests',
-    successRate: 'Success rate {rate}%',
+    successRateLabel: 'Success rate',
+    successRatio: '{success} / {total}',
     totalTokens: 'Total tokens',
-    tokenBreakdown: 'Input {input} / Output {output}',
+    tokensInput: 'Input {value}',
+    tokensOutput: 'Output {value}',
     totalCost: 'Total cost',
     costHint: 'Estimated from model pricing',
     avgLatency: 'Average latency',
     p95: 'P95 {value}',
     failedRequests: 'Failed requests',
-    failedHint: 'Inspect the logs page for details',
+    errorCount: 'Error {count}',
+    cancelledCount: 'Cancelled {count}',
     allSucceeded: 'All requests succeeded'
   },
-  trend: {
-    title: 'Request trend',
-    description: 'Requests aggregated by hour',
-    descriptionDaily: 'Requests aggregated by day',
+  charts: {
     window: '{from} → {to}',
-    emptyTitle: 'No trend data yet',
-    emptyDescription: 'No requests in this time window.'
-  },
-  chart: {
-    requests: 'Requests',
-    requestCount: '{count} requests',
-    requestCount_one: '{count} request'
+    emptyTitle: 'No data yet',
+    emptyDescription: 'No requests in this time window.',
+    cost: {
+      title: 'Cost',
+      description: 'Estimated cost per hour',
+      descriptionDaily: 'Estimated cost per day'
+    },
+    requests: {
+      title: 'Requests',
+      description: 'Requests per hour by outcome',
+      descriptionDaily: 'Requests per day by outcome',
+      success: 'Success',
+      error: 'Error',
+      cancelled: 'Cancelled'
+    },
+    tokens: {
+      title: 'Tokens',
+      description: 'Token usage per hour',
+      descriptionDaily: 'Token usage per day',
+      input: 'Input',
+      output: 'Output',
+      cached: 'Cached'
+    },
+    latency: {
+      title: 'Latency',
+      description: 'Latency percentiles per hour',
+      descriptionDaily: 'Latency percentiles per day',
+      avg: 'Avg',
+      p90: 'P90',
+      p95: 'P95',
+      p99: 'P99'
+    },
+    speed: {
+      title: 'Speed',
+      description: 'Generation speed per hour',
+      descriptionDaily: 'Generation speed per day',
+      tooltip: '{value} tok/s'
+    },
+    cache: {
+      title: 'Cache hit rate',
+      description: 'Cached share of prompt tokens',
+      cachedPrompt: 'Cached {cached} / Prompt {prompt}',
+      emptyTitle: 'No cache data yet'
+    }
   },
   models: {
-    title: 'Model distribution',
-    description: 'Top 6 by request count',
+    byRequests: {
+      title: 'Top models by requests',
+      description: 'Top 6 by request count'
+    },
+    byTokens: {
+      title: 'Top models by tokens',
+      description: 'Top 6 by token usage'
+    },
+    byCost: {
+      title: 'Top models by cost',
+      description: 'Top 6 by estimated cost'
+    },
     emptyTitle: 'No model data yet'
   },
   table: {

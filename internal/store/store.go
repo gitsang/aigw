@@ -740,12 +740,13 @@ func (s *Store) InsertRequestLog(ctx context.Context, l RequestLog) error {
 	_, err := s.pool.Exec(ctx, `
 INSERT INTO request_logs (request_id, api_schema, model, upstream_model, api_key_name,
 provider_name, routing_name, status_code, latency_ms, prompt_tokens, completion_tokens,
-total_tokens, cost, audio_seconds, audio_characters, stream, attempt_count,
+cache_read_tokens, total_tokens, cost, audio_seconds, audio_characters, stream, attempt_count,
 fallback_used, error, client_ip, ttft_ms, api_key_id, routing_id, provider_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,
-nullif($22,'')::uuid, nullif($23,'')::uuid, nullif($24,'')::uuid)`,
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
+nullif($23,'')::uuid, nullif($24,'')::uuid, nullif($25,'')::uuid)`,
 		l.RequestID, l.APISchema, l.Model, l.UpstreamModel, l.APIKeyName, l.ProviderName,
-		l.RoutingName, l.StatusCode, l.LatencyMS, l.PromptTokens, l.CompletionTokens, l.TotalTokens,
+		l.RoutingName, l.StatusCode, l.LatencyMS, l.PromptTokens, l.CompletionTokens,
+		l.CacheReadTokens, l.TotalTokens,
 		l.Cost, l.AudioSeconds, l.AudioCharacters, l.Stream, l.AttemptCount,
 		l.FallbackUsed, l.Error, l.ClientIP, l.TTFTMS, l.APIKeyID, l.RoutingID, l.ProviderID)
 	return err
@@ -804,7 +805,7 @@ func (s *Store) ListLogs(ctx context.Context, f LogFilter) ([]RequestLog, int64,
 SELECT id, created_at, request_id, api_schema, model, upstream_model, api_key_name,
        COALESCE(api_key_id::text, ''), provider_name, COALESCE(provider_id::text, ''),
        routing_name, COALESCE(routing_id::text, ''), status_code, latency_ms, ttft_ms,
-       prompt_tokens, completion_tokens, total_tokens, cost::float8,
+       prompt_tokens, completion_tokens, cache_read_tokens, total_tokens, cost::float8,
        audio_seconds::float8, audio_characters, stream, attempt_count, fallback_used,
        error, client_ip
 FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
@@ -819,7 +820,7 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 		err := rows.Scan(&l.ID, &l.CreatedAt, &l.RequestID, &l.APISchema, &l.Model, &l.UpstreamModel,
 			&l.APIKeyName, &l.APIKeyID, &l.ProviderName, &l.ProviderID,
 			&l.RoutingName, &l.RoutingID, &l.StatusCode, &l.LatencyMS, &l.TTFTMS,
-			&l.PromptTokens, &l.CompletionTokens, &l.TotalTokens, &l.Cost,
+			&l.PromptTokens, &l.CompletionTokens, &l.CacheReadTokens, &l.TotalTokens, &l.Cost,
 			&l.AudioSeconds, &l.AudioCharacters, &l.Stream,
 			&l.AttemptCount, &l.FallbackUsed, &l.Error, &l.ClientIP)
 		if err != nil {
@@ -836,9 +837,9 @@ FROM request_logs WHERE %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d`,
 // list for that filter.
 func (s *Store) GetStats(ctx context.Context, window StatsWindow, search string) (Stats, error) {
 	st := Stats{
-		RequestsByAPI:   map[string]int64{},
-		RequestsByModel: map[string]int64{},
-		RecentSeries:    []TimeSeriesPoint{},
+		RequestsByAPI: map[string]int64{},
+		ModelStats:    []ModelStat{},
+		RecentSeries:  []TimeSeriesPoint{},
 	}
 	if window.From.IsZero() {
 		window.From = time.Now().Add(-24 * time.Hour)
@@ -866,22 +867,45 @@ func (s *Store) GetStats(ctx context.Context, window StatsWindow, search string)
 	args = append(args, toArg)
 	where = append(where, fmt.Sprintf("($%d::timestamptz IS NULL OR created_at <= $%d)", len(args), len(args)))
 	whereSQL := strings.Join(where, " AND ")
+
+	// Status split shared by the totals and the series: success is 2xx/3xx,
+	// cancelled is the client-closed code 499 (see statusClientClosedRequest
+	// in internal/app/gateway.go), error is everything else (status 0 or >=400
+	// except 499). failed_requests keeps its old meaning: error + cancelled.
+	const (
+		successWhere   = "status_code >= 200 AND status_code < 400"
+		cancelledWhere = "status_code = 499"
+		errorWhere     = "status_code <> 499 AND (status_code >= 400 OR status_code = 0)"
+		failedWhere    = "status_code >= 400 OR status_code = 0"
+	)
+
 	err := s.pool.QueryRow(ctx, `
 SELECT COUNT(*),
-       COUNT(*) FILTER (WHERE status_code >= 200 AND status_code < 400),
-       COUNT(*) FILTER (WHERE status_code >= 400 OR status_code = 0),
+       COUNT(*) FILTER (WHERE `+successWhere+`),
+       COUNT(*) FILTER (WHERE `+cancelledWhere+`),
+       COUNT(*) FILTER (WHERE `+errorWhere+`),
+       COUNT(*) FILTER (WHERE `+failedWhere+`),
        COALESCE(AVG(latency_ms),0)::float8,
+       COALESCE(PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY latency_ms),0)::float8,
        COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms),0)::float8,
+       COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY latency_ms),0)::float8,
        COALESCE(SUM(total_tokens),0)::bigint,
        COALESCE(SUM(prompt_tokens),0)::bigint,
        COALESCE(SUM(completion_tokens),0)::bigint,
+       COALESCE(SUM(cache_read_tokens),0)::bigint,
        COALESCE(SUM(cost),0)::float8
 FROM request_logs WHERE `+whereSQL, args...).Scan(
-		&st.TotalRequests, &st.SuccessRequests, &st.FailedRequests, &st.AvgLatencyMS,
-		&st.P95LatencyMS, &st.TotalTokens, &st.PromptTokens, &st.CompletionTokens, &st.TotalCost)
+		&st.TotalRequests, &st.SuccessRequests, &st.CancelledRequests, &st.ErrorRequests,
+		&st.FailedRequests, &st.AvgLatencyMS, &st.P90LatencyMS, &st.P95LatencyMS,
+		&st.P99LatencyMS, &st.TotalTokens, &st.PromptTokens, &st.CompletionTokens,
+		&st.CacheReadTokens, &st.TotalCost)
 	if err != nil {
 		return st, err
 	}
+	if st.PromptTokens > 0 {
+		st.CacheHitRate = float64(st.CacheReadTokens) / float64(st.PromptTokens)
+	}
+
 	rows, err := s.pool.Query(ctx, `
 SELECT api_schema, COUNT(*) FROM request_logs WHERE `+whereSQL+`
 GROUP BY api_schema`, args...)
@@ -900,25 +924,40 @@ GROUP BY api_schema`, args...)
 	rows.Close()
 
 	rows, err = s.pool.Query(ctx, `
-SELECT model, COUNT(*) FROM request_logs WHERE `+whereSQL+`
+SELECT model, COUNT(*), COALESCE(SUM(total_tokens),0)::bigint, COALESCE(SUM(cost),0)::float8
+FROM request_logs WHERE `+whereSQL+`
 GROUP BY model ORDER BY COUNT(*) DESC LIMIT 10`, args...)
 	if err != nil {
 		return st, err
 	}
 	for rows.Next() {
-		var k string
-		var v int64
-		if err := rows.Scan(&k, &v); err != nil {
+		var m ModelStat
+		if err := rows.Scan(&m.Model, &m.Requests, &m.Tokens, &m.Cost); err != nil {
 			rows.Close()
 			return st, err
 		}
-		st.RequestsByModel[k] = v
+		st.ModelStats = append(st.ModelStats, m)
 	}
 	rows.Close()
 
 	rows, err = s.pool.Query(ctx, `
 SELECT date_trunc('`+granularity+`', created_at) AS bucket, COUNT(*),
-       COALESCE(SUM(total_tokens),0)::bigint, COALESCE(SUM(cost),0)::float8
+       COUNT(*) FILTER (WHERE `+successWhere+`),
+       COUNT(*) FILTER (WHERE `+cancelledWhere+`),
+       COUNT(*) FILTER (WHERE `+errorWhere+`),
+       COALESCE(SUM(total_tokens),0)::bigint,
+       COALESCE(SUM(prompt_tokens),0)::bigint,
+       COALESCE(SUM(completion_tokens),0)::bigint,
+       COALESCE(SUM(cache_read_tokens),0)::bigint,
+       COALESCE(SUM(cost),0)::float8,
+       COALESCE(AVG(latency_ms),0)::float8,
+       COALESCE(PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY latency_ms),0)::float8,
+       COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms),0)::float8,
+       COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY latency_ms),0)::float8,
+       COALESCE(SUM(completion_tokens) FILTER (WHERE ttft_ms > 0 AND latency_ms > ttft_ms)
+                * 1000.0
+                / NULLIF(SUM(latency_ms - ttft_ms) FILTER (WHERE ttft_ms > 0 AND latency_ms > ttft_ms), 0),
+                0)::float8
 FROM request_logs WHERE `+whereSQL+`
 GROUP BY bucket ORDER BY bucket ASC`, args...)
 	if err != nil {
@@ -927,7 +966,10 @@ GROUP BY bucket ORDER BY bucket ASC`, args...)
 	defer rows.Close()
 	for rows.Next() {
 		var p TimeSeriesPoint
-		if err := rows.Scan(&p.Time, &p.Requests, &p.Tokens, &p.Cost); err != nil {
+		if err := rows.Scan(&p.Time, &p.Requests, &p.SuccessRequests, &p.CancelledRequests,
+			&p.ErrorRequests, &p.Tokens, &p.PromptTokens, &p.CompletionTokens,
+			&p.CacheReadTokens, &p.Cost, &p.AvgLatencyMS, &p.P90LatencyMS, &p.P95LatencyMS,
+			&p.P99LatencyMS, &p.Speed); err != nil {
 			return st, err
 		}
 		st.RecentSeries = append(st.RecentSeries, p)

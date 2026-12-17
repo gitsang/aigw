@@ -90,6 +90,7 @@ func New(options ...Option) *Migrator {
 			migrateDropAppColumns,
 			migrateAudioBilling,
 			migrateRequestLogTTFTAndIDs,
+			migrateCacheReadTokens,
 			recordVersionTask, // Must Stay Last
 		},
 	}

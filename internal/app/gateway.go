@@ -248,6 +248,7 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 			usage := state.usage
 			logEntry.PromptTokens = usage.PromptTokens
 			logEntry.CompletionTokens = usage.CompletionTokens
+			logEntry.CacheReadTokens = usage.CacheReadTokens
 			logEntry.TotalTokens = usage.TotalTokens
 			if logEntry.TotalTokens == 0 {
 				logEntry.TotalTokens = usage.PromptTokens + usage.CompletionTokens

@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS request_logs (
     provider_id UUID,
     prompt_tokens INTEGER NOT NULL DEFAULT 0,
     completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
     total_tokens INTEGER NOT NULL DEFAULT 0,
     cost NUMERIC(16,8) NOT NULL DEFAULT 0,
     stream BOOLEAN NOT NULL DEFAULT FALSE,
@@ -164,6 +165,8 @@ ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS ttft_ms INTEGER NOT NULL DEFAU
 ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS api_key_id UUID;
 ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS routing_id UUID;
 ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS provider_id UUID;
+ALTER TABLE request_logs ADD COLUMN IF NOT EXISTS cache_read_tokens INTEGER NOT NULL DEFAULT 0
+    CHECK (cache_read_tokens >= 0);
 
 ALTER TABLE routings ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 ALTER TABLE routings ADD COLUMN IF NOT EXISTS rules TEXT NOT NULL DEFAULT '';

@@ -82,6 +82,7 @@ var fields = map[string]field{
 	"ttft_ms":           {column: "ttft_ms", kind: kindInt},
 	"prompt_tokens":     {column: "prompt_tokens", kind: kindInt},
 	"completion_tokens": {column: "completion_tokens", kind: kindInt},
+	"cache_read_tokens": {column: "cache_read_tokens", kind: kindInt},
 	"total_tokens":      {column: "total_tokens", kind: kindInt},
 	"attempt_count":     {column: "attempt_count", kind: kindInt},
 	"audio_seconds":     {column: "audio_seconds::float8", kind: kindDouble},

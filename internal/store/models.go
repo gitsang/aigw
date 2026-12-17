@@ -215,6 +215,7 @@ type RequestLog struct {
 	TTFTMS           int       `json:"ttft_ms"`
 	PromptTokens     int       `json:"prompt_tokens"`
 	CompletionTokens int       `json:"completion_tokens"`
+	CacheReadTokens  int       `json:"cache_read_tokens"`
 	TotalTokens      int       `json:"total_tokens"`
 	Cost             float64   `json:"cost"`
 	AudioSeconds     float64   `json:"audio_seconds"`
@@ -249,26 +250,50 @@ type StatsWindow struct {
 	To   *time.Time
 }
 
+type ModelStat struct {
+	Model    string  `json:"model"`
+	Requests int64   `json:"requests"`
+	Tokens   int64   `json:"tokens"`
+	Cost     float64 `json:"cost"`
+}
+
 type Stats struct {
-	TotalRequests    int64             `json:"total_requests"`
-	SuccessRequests  int64             `json:"success_requests"`
-	FailedRequests   int64             `json:"failed_requests"`
-	AvgLatencyMS     float64           `json:"avg_latency_ms"`
-	P95LatencyMS     float64           `json:"p95_latency_ms"`
-	TotalTokens      int64             `json:"total_tokens"`
-	PromptTokens     int64             `json:"prompt_tokens"`
-	CompletionTokens int64             `json:"completion_tokens"`
-	TotalCost        float64           `json:"total_cost"`
-	RequestsByAPI    map[string]int64  `json:"requests_by_api"`
-	RequestsByModel  map[string]int64  `json:"requests_by_model"`
-	RecentSeries     []TimeSeriesPoint `json:"recent_series"`
+	TotalRequests     int64             `json:"total_requests"`
+	SuccessRequests   int64             `json:"success_requests"`
+	FailedRequests    int64             `json:"failed_requests"`
+	CancelledRequests int64             `json:"cancelled_requests"`
+	ErrorRequests     int64             `json:"error_requests"`
+	AvgLatencyMS      float64           `json:"avg_latency_ms"`
+	P90LatencyMS      float64           `json:"p90_latency_ms"`
+	P95LatencyMS      float64           `json:"p95_latency_ms"`
+	P99LatencyMS      float64           `json:"p99_latency_ms"`
+	TotalTokens       int64             `json:"total_tokens"`
+	PromptTokens      int64             `json:"prompt_tokens"`
+	CompletionTokens  int64             `json:"completion_tokens"`
+	CacheReadTokens   int64             `json:"cache_read_tokens"`
+	CacheHitRate      float64           `json:"cache_hit_rate"`
+	TotalCost         float64           `json:"total_cost"`
+	RequestsByAPI     map[string]int64  `json:"requests_by_api"`
+	ModelStats        []ModelStat       `json:"model_stats"`
+	RecentSeries      []TimeSeriesPoint `json:"recent_series"`
 	// SeriesGranularity is the trend bucket size: "hour" or "day".
 	SeriesGranularity string `json:"series_granularity"`
 }
 
 type TimeSeriesPoint struct {
-	Time     time.Time `json:"time"`
-	Requests int64     `json:"requests"`
-	Tokens   int64     `json:"tokens"`
-	Cost     float64   `json:"cost"`
+	Time              time.Time `json:"time"`
+	Requests          int64     `json:"requests"`
+	SuccessRequests   int64     `json:"success_requests"`
+	ErrorRequests     int64     `json:"error_requests"`
+	CancelledRequests int64     `json:"cancelled_requests"`
+	Tokens            int64     `json:"tokens"`
+	PromptTokens      int64     `json:"prompt_tokens"`
+	CompletionTokens  int64     `json:"completion_tokens"`
+	CacheReadTokens   int64     `json:"cache_read_tokens"`
+	Cost              float64   `json:"cost"`
+	AvgLatencyMS      float64   `json:"avg_latency_ms"`
+	P90LatencyMS      float64   `json:"p90_latency_ms"`
+	P95LatencyMS      float64   `json:"p95_latency_ms"`
+	P99LatencyMS      float64   `json:"p99_latency_ms"`
+	Speed             float64   `json:"speed"`
 }

@@ -30,32 +30,80 @@ export default {
   },
   stats: {
     totalRequests: '总请求',
-    successRate: '成功率 {rate}%',
+    successRateLabel: '成功率',
+    successRatio: '{success} / {total}',
     totalTokens: 'Token 总量',
-    tokenBreakdown: '输入 {input} / 输出 {output}',
+    tokensInput: '输入 {value}',
+    tokensOutput: '输出 {value}',
     totalCost: '总成本',
     costHint: '按模型单价估算',
     avgLatency: '平均延迟',
     p95: 'P95 {value}',
     failedRequests: '失败请求',
-    failedHint: '可在日志页中排查',
+    errorCount: '错误 {count}',
+    cancelledCount: '已取消 {count}',
     allSucceeded: '全部请求成功'
   },
-  trend: {
-    title: '请求趋势',
-    description: '按小时聚合的请求量',
-    descriptionDaily: '按天聚合的请求量',
+  charts: {
     window: '{from} → {to}',
-    emptyTitle: '暂无趋势数据',
-    emptyDescription: '当前时间窗口内暂无请求。'
-  },
-  chart: {
-    requests: '请求数',
-    requestCount: '{count} 次'
+    emptyTitle: '暂无数据',
+    emptyDescription: '当前时间窗口内暂无请求。',
+    cost: {
+      title: '成本',
+      description: '每小时估算成本',
+      descriptionDaily: '每天估算成本'
+    },
+    requests: {
+      title: '请求数',
+      description: '每小时请求量（按结果）',
+      descriptionDaily: '每天请求量（按结果）',
+      success: '成功',
+      error: '错误',
+      cancelled: '已取消'
+    },
+    tokens: {
+      title: 'Token 用量',
+      description: '每小时 Token 用量',
+      descriptionDaily: '每天 Token 用量',
+      input: '输入',
+      output: '输出',
+      cached: '缓存'
+    },
+    latency: {
+      title: '延迟',
+      description: '每小时延迟分位',
+      descriptionDaily: '每天延迟分位',
+      avg: '平均',
+      p90: 'P90',
+      p95: 'P95',
+      p99: 'P99'
+    },
+    speed: {
+      title: '速度',
+      description: '每小时生成速度',
+      descriptionDaily: '每天生成速度',
+      tooltip: '{value} tok/s'
+    },
+    cache: {
+      title: '缓存命中率',
+      description: '命中缓存的输入 Token 占比',
+      cachedPrompt: '缓存 {cached} / 输入 {prompt}',
+      emptyTitle: '暂无缓存数据'
+    }
   },
   models: {
-    title: '模型分布',
-    description: '请求量 Top 6',
+    byRequests: {
+      title: '请求量 Top 6 模型',
+      description: '按请求数排序'
+    },
+    byTokens: {
+      title: 'Token 用量 Top 6 模型',
+      description: '按 Token 用量排序'
+    },
+    byCost: {
+      title: '成本 Top 6 模型',
+      description: '按估算成本排序'
+    },
     emptyTitle: '暂无模型数据'
   },
   table: {
