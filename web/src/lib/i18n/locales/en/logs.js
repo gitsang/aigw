@@ -74,14 +74,13 @@ export default {
       time: 'Time',
       routing: 'Routing',
       requestModel: 'Request Model',
-      model: 'Model / Provider',
+      model: 'Model',
       apiSchema: 'API Schema',
       apiKey: 'API Key',
       latency: 'Latency',
       usage: 'Usage',
       cost: 'Cost',
-      status: 'Status',
-      attemptCount: 'Attempt'
+      status: 'Status'
     },
     ttft: 'TTFT {value}',
     speed: '{value} tok/s',

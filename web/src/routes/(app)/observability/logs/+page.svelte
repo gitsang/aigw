@@ -29,13 +29,12 @@
     { key: 'routing', labelKey: 'logs.table.column.routing', width: 96, min: 80 },
     { key: 'request_model', labelKey: 'logs.table.column.requestModel', width: 112, min: 95 },
     { key: 'routed_model', labelKey: 'logs.table.column.model', width: 132, min: 115 },
-    { key: 'api_schema', labelKey: 'logs.table.column.apiSchema', width: 156, min: 110 },
+    { key: 'api_schema', labelKey: 'logs.table.column.apiSchema', width: 176, min: 110 },
     { key: 'api_key', labelKey: 'logs.table.column.apiKey', width: 112, min: 90 },
-    { key: 'latency', labelKey: 'logs.table.column.latency', width: 158, min: 115, align: 'right' },
+    { key: 'latency', labelKey: 'logs.table.column.latency', width: 80, min: 70, align: 'right' },
     { key: 'usage', labelKey: 'logs.table.column.usage', width: 100, min: 85, align: 'right' },
     { key: 'cost', labelKey: 'logs.table.column.cost', width: 88, min: 70, align: 'right' },
-    { key: 'status', labelKey: 'logs.table.column.status', width: 74, min: 70 },
-    { key: 'attempt_count', labelKey: 'logs.table.column.attemptCount', width: 74, min: 70 }
+    { key: 'status', labelKey: 'logs.table.column.status', width: 74, min: 70 }
   ];
   const DEFAULT_WIDTHS = Object.fromEntries(COLUMNS.map((col) => [col.key, col.width]));
   // v2: column keys changed shape (split request/routed model, usage), so old
@@ -201,10 +200,6 @@
     return log.upstream_model || log.model || '—';
   }
 
-  function routedProvider(log) {
-    return log.provider_name ? `-> ${log.provider_name}` : '—';
-  }
-
   // Generation speed only makes sense for a streamed LLM response: completion
   // tokens produced after the first token, over the remaining time.
   function tokensPerSecond(log) {
@@ -218,12 +213,13 @@
       : fmtNumber(speed, { maximumFractionDigits: 1 });
   }
 
-  // Second latency line: TTFT, plus generation speed when it is derivable.
-  function latencyNote(log) {
-    const parts = [t('logs.table.ttft', { value: fmtLatency(log.ttft_ms) })];
+  // Latency sub-lines: TTFT, plus generation speed when it is derivable. They
+  // are stacked instead of joined so the column can stay narrow.
+  function latencyNotes(log) {
+    const lines = [t('logs.table.ttft', { value: fmtLatency(log.ttft_ms) })];
     const speed = tokensPerSecond(log);
-    if (speed) parts.push(t('logs.table.speed', { value: speed }));
-    return parts.join(' · ');
+    if (speed) lines.push(t('logs.table.speed', { value: speed }));
+    return lines;
   }
 
   // Audio requests report seconds (ASR) or characters (TTS) instead of tokens.
@@ -357,10 +353,10 @@
                 <div class="truncate font-mono text-[11px] font-medium">{log.model}</div>
               </Table.Cell>
               <Table.Cell class="overflow-hidden">
-                <div class="truncate font-mono text-[11px] font-medium">{routedModel(log)}</div>
                 <div class="truncate font-mono text-[10px] text-muted-foreground">
-                  {routedProvider(log)}
+                  {log.provider_name ? `${log.provider_name}/` : '—'}
                 </div>
+                <div class="truncate font-mono text-[11px] font-medium">{routedModel(log)}</div>
               </Table.Cell>
               <Table.Cell class="overflow-hidden">
                 <div class="flex min-w-0 items-center gap-1">
@@ -376,9 +372,11 @@
               <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
                 <div>{fmtLatency(log.latency_ms)}</div>
                 {#if log.ttft_ms > 0}
-                  <div class="truncate text-[10px] text-muted-foreground">
-                    {latencyNote(log)}
-                  </div>
+                  {#each latencyNotes(log) as note (note)}
+                    <div class="whitespace-nowrap text-[10px] leading-tight text-muted-foreground">
+                      {note}
+                    </div>
+                  {/each}
                 {/if}
               </Table.Cell>
               <Table.Cell class="overflow-hidden text-right font-mono text-[11px] tabular-nums">
@@ -404,9 +402,6 @@
                 <StatusBadge tone={isOk(log.status_code) ? 'success' : 'danger'} dot>
                   {log.status_code}
                 </StatusBadge>
-              </Table.Cell>
-              <Table.Cell class="overflow-hidden">
-                <span class="font-mono text-[11px] tabular-nums">{log.attempt_count}</span>
               </Table.Cell>
             </Table.Row>
             {#if log.error}

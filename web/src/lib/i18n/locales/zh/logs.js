@@ -71,14 +71,13 @@ export default {
       time: '时间',
       routing: '路由',
       requestModel: '请求 Model',
-      model: 'Model / Provider',
+      model: 'Model',
       apiSchema: 'API Schema',
       apiKey: 'API Key',
       latency: '延迟',
       usage: '用量',
       cost: '成本',
-      status: '状态',
-      attemptCount: '尝试'
+      status: '状态'
     },
     ttft: 'TTFT {value}',
     speed: '{value} tok/s',
