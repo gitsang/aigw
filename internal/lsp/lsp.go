@@ -228,6 +228,15 @@ variables:
   - name: api_key
     type: string
     description: API key name.
+  - name: api_key_id
+    type: string
+    description: API key id (empty when the row predates the id columns).
+  - name: routing_id
+    type: string
+    description: Routing id (empty when the row predates the id columns or was auto-matched without a routing).
+  - name: provider_id
+    type: string
+    description: Provider id (empty when the row predates the id columns).
   - name: api_schema
     type: string
     description: Inbound api_schema (chat.completions, responses, messages, interactions, audio.transcriptions, audio.speech).

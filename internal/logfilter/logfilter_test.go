@@ -107,6 +107,31 @@ func TestCompileCostCrossTypeComparison(t *testing.T) {
 	}
 }
 
+func TestCompileIDFields(t *testing.T) {
+	f, err := Compile(`provider_id == "11111111-1111-1111-1111-111111111111"`)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if got, want := f.Clause, "(provider_id::text = $1)"; got != want {
+		t.Fatalf("Clause = %q, want %q", got, want)
+	}
+	if len(f.Args) != 1 || f.Args[0] != "11111111-1111-1111-1111-111111111111" {
+		t.Fatalf("Args = %#v", f.Args)
+	}
+
+	f, err = Compile(`api_key_id in ["a", "b"] && routing_id != "none"`)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	want := "((api_key_id::text IN ($1, $2)) AND (routing_id::text <> $3))"
+	if got := f.Clause; got != want {
+		t.Fatalf("Clause = %q, want %q", got, want)
+	}
+	if len(f.Args) != 3 || f.Args[0] != "a" || f.Args[1] != "b" || f.Args[2] != "none" {
+		t.Fatalf("Args = %#v", f.Args)
+	}
+}
+
 func TestCompileAudioFields(t *testing.T) {
 	// audio_seconds is numeric(12,3), compared through a float8 cast like cost;
 	// audio_characters is a bigint (int).

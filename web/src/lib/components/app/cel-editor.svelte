@@ -84,6 +84,7 @@
       env === 'logs'
         ? [
             'model', 'upstream_model', 'provider', 'routing', 'api_key', 'api_schema',
+            'provider_id', 'routing_id', 'api_key_id',
             'request_id', 'client_ip', 'error', 'status', 'stream', 'fallback', 'latency_ms',
             'ttft_ms', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'attempt_count',
             'audio_seconds', 'audio_characters', 'cost', 'time'

@@ -67,7 +67,7 @@ export default {
     pageInfo: 'Page {page} of {pages} · {limit} per page',
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint:
-      'CEL filter over request logs: model, upstream_model, provider, routing, api_key, api_schema, status, latency_ms, ttft_ms, cost, time, ...',
+      'CEL filter over request logs: model, upstream_model, provider, routing, api_key, api_schema, provider_id, routing_id, api_key_id, status, latency_ms, ttft_ms, cost, time, ...',
     audioSeconds: '{value} audio seconds',
     audioCharacters: '{value} audio characters',
     column: {

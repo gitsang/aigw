@@ -64,7 +64,7 @@ export default {
     pageInfo: '第 {page} / {pages} 页 · 每页 {limit} 条',
     searchPlaceholder: 'model == "gpt-4o" && status >= 400',
     searchHint:
-      '基于 CEL 的日志过滤：model、upstream_model、provider、routing、api_key、api_schema、status、latency_ms、ttft_ms、cost、time 等字段',
+      '基于 CEL 的日志过滤：model、upstream_model、provider、routing、api_key、api_schema、provider_id、routing_id、api_key_id、status、latency_ms、ttft_ms、cost、time 等字段',
     audioSeconds: '{value} 秒音频',
     audioCharacters: '{value} 音频字符',
     column: {
