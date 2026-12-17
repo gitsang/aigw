@@ -158,8 +158,10 @@
       placeholder={t('logs.table.searchPlaceholder')}
     />
   </div>
-  <Button type="submit" size="sm" disabled={loading}>{t('common.action.search')}</Button>
-  <Button type="button" size="sm" variant="outline" onclick={resetFilters}>
+  <Button type="submit" size="sm" class="h-[38px] px-3" disabled={loading}>
+    {t('common.action.search')}
+  </Button>
+  <Button type="button" size="sm" variant="outline" class="h-[38px] px-3" onclick={resetFilters}>
     {t('common.action.reset')}
   </Button>
 </form>
