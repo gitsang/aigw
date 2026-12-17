@@ -145,7 +145,14 @@
       </div>
 
       <div class="flex flex-col">
-        <RangeCalendar bind:value={pending} numberOfMonths={wide ? 2 : 1} locale={intlLocale()} />
+        <!-- w-fit + self-center keeps the month grid (and its nav arrows) as
+             wide as the days themselves instead of stretching to the form width. -->
+        <RangeCalendar
+          class="w-fit self-center"
+          bind:value={pending}
+          numberOfMonths={wide ? 2 : 1}
+          locale={intlLocale()}
+        />
 
         <form
           class="flex flex-col gap-2 border-t p-2 sm:flex-row sm:items-center"
