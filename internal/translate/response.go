@@ -104,6 +104,9 @@ func parseChatResponse(body []byte) (Response, error) {
 		if details, ok := usage["prompt_tokens_details"].(map[string]any); ok {
 			out.Usage.CacheReadTokens = intValue(details["cached_tokens"])
 		}
+		if details, ok := usage["completion_tokens_details"].(map[string]any); ok {
+			out.Usage.ReasoningTokens = intValue(details["reasoning_tokens"])
+		}
 	}
 	choices, _ := m["choices"].([]any)
 	if len(choices) == 0 {
@@ -113,6 +116,7 @@ func parseChatResponse(body []byte) (Response, error) {
 	out.FinishReason = stringValue(choice["finish_reason"])
 	msg, _ := choice["message"].(map[string]any)
 	out.Content = textContent(msg["content"])
+	out.Reasoning = firstString(msg, "reasoning_content", "reasoning")
 	if calls, ok := msg["tool_calls"].([]any); ok {
 		for _, raw := range calls {
 			c, _ := raw.(map[string]any)
@@ -149,6 +153,9 @@ func parseResponsesResponse(body []byte) (Response, error) {
 		}
 		out.Usage.CacheReadTokens = intValue(usage["cache_read_input_tokens"])
 		out.Usage.CacheWriteTokens = intValue(usage["cache_creation_input_tokens"])
+		if details, ok := usage["output_tokens_details"].(map[string]any); ok {
+			out.Usage.ReasoningTokens = intValue(details["reasoning_tokens"])
+		}
 	}
 	if status := stringValue(m["status"]); status == "incomplete" {
 		out.FinishReason = "length"
@@ -157,6 +164,8 @@ func parseResponsesResponse(body []byte) (Response, error) {
 		for _, raw := range output {
 			item, _ := raw.(map[string]any)
 			switch stringValue(item["type"]) {
+			case "reasoning":
+				out.Reasoning += responsesReasoningText(item)
 			case "message":
 				content, _ := item["content"].([]any)
 				for _, craw := range content {
@@ -209,6 +218,8 @@ func parseMessagesResponse(body []byte) (Response, error) {
 			switch stringValue(block["type"]) {
 			case "text":
 				out.Content += stringValue(block["text"])
+			case "thinking":
+				out.Reasoning += stringValue(block["thinking"])
 			case "tool_use":
 				out.ToolCalls = append(out.ToolCalls, ToolCall{
 					ID:        stringValue(block["id"]),
@@ -327,6 +338,9 @@ func finishReason(r Response) string {
 
 func buildChatResponse(r Response, model string) ([]byte, error) {
 	message := map[string]any{"role": "assistant", "content": r.Content}
+	if r.Reasoning != "" {
+		message["reasoning_content"] = r.Reasoning
+	}
 	if len(r.ToolCalls) > 0 {
 		if r.Content == "" {
 			message["content"] = nil
@@ -352,6 +366,9 @@ func buildChatResponse(r Response, model string) ([]byte, error) {
 			"prompt_tokens":     r.Usage.PromptTokens,
 			"completion_tokens": r.Usage.CompletionTokens,
 			"total_tokens":      totalTokens(r.Usage),
+			"completion_tokens_details": map[string]any{
+				"reasoning_tokens": r.Usage.ReasoningTokens,
+			},
 		},
 	}
 	return json.Marshal(out)
@@ -359,6 +376,16 @@ func buildChatResponse(r Response, model string) ([]byte, error) {
 
 func buildResponsesResponse(r Response, model string) ([]byte, error) {
 	output := []map[string]any{}
+	if r.Reasoning != "" {
+		output = append(output, map[string]any{
+			"id":     "rs_" + suffix(r.ID),
+			"type":   "reasoning",
+			"status": "completed",
+			"content": []map[string]any{{
+				"type": "reasoning_text", "text": r.Reasoning,
+			}},
+		})
+	}
 	if r.Content != "" {
 		output = append(output, map[string]any{
 			"id":     "msg_" + suffix(r.ID),
@@ -387,6 +414,9 @@ func buildResponsesResponse(r Response, model string) ([]byte, error) {
 			"input_tokens":  r.Usage.PromptTokens,
 			"output_tokens": r.Usage.CompletionTokens,
 			"total_tokens":  totalTokens(r.Usage),
+			"output_tokens_details": map[string]any{
+				"reasoning_tokens": r.Usage.ReasoningTokens,
+			},
 		},
 	}
 	return json.Marshal(out)
@@ -394,6 +424,9 @@ func buildResponsesResponse(r Response, model string) ([]byte, error) {
 
 func buildMessagesResponse(r Response, model string) ([]byte, error) {
 	content := []map[string]any{}
+	if r.Reasoning != "" {
+		content = append(content, map[string]any{"type": "thinking", "thinking": r.Reasoning})
+	}
 	if r.Content != "" || len(r.ToolCalls) == 0 {
 		content = append(content, map[string]any{"type": "text", "text": r.Content})
 	}

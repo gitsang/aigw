@@ -20,17 +20,25 @@ type StreamConverter struct {
 	usage   Usage
 	finish  string
 
-	text     strings.Builder
-	tools    map[int]*ToolCall
-	toolKeys map[string]int
-	nextTool int
+	text      strings.Builder
+	reasoning strings.Builder
+	tools     map[int]*ToolCall
+	toolKeys  map[string]int
+	nextTool  int
 
-	started      bool
-	finalized    bool
-	textBlockIdx int
-	textOpen     bool
-	nextBlock    int
-	blockForTool map[int]int
+	started          bool
+	finalized        bool
+	textBlockIdx     int
+	textOpen         bool
+	thinkingBlockIdx int
+	thinkingOpen     bool
+	openBlocks       map[int]bool
+	nextBlock        int
+	blockForTool     map[int]int
+
+	reasoningEmitted bool
+	reasoningItemID  string
+	hasReasoning     bool
 
 	msgItemID     string
 	textPart      bool
@@ -53,7 +61,10 @@ func NewStreamConverter(upstreamAPISchema, downstreamAPISchema, model string) *S
 		tools:               map[int]*ToolCall{},
 		toolKeys:            map[string]int{},
 		blockForTool:        map[int]int{},
+		openBlocks:          map[int]bool{},
 		textBlockIdx:        -1,
+		thinkingBlockIdx:    -1,
+		reasoningItemID:     "rs_" + randomSuffix(),
 		msgItemID:           "msg_" + randomSuffix(),
 		interactTextStep:    -1,
 		interactStepForTool: map[int]int{},
@@ -100,6 +111,12 @@ func (c *StreamConverter) feedChat(data string) ([]sse.Event, error) {
 			CompletionTokens: intValue(usage["completion_tokens"]),
 			TotalTokens:      intValue(usage["total_tokens"]),
 		}
+		if details, ok := usage["completion_tokens_details"].(map[string]any); ok {
+			c.usage.ReasoningTokens = intValue(details["reasoning_tokens"])
+		}
+		if details, ok := usage["prompt_tokens_details"].(map[string]any); ok {
+			c.usage.CacheReadTokens = intValue(details["cached_tokens"])
+		}
 	}
 	choices, _ := chunk["choices"].([]any)
 	if len(choices) == 0 {
@@ -111,6 +128,13 @@ func (c *StreamConverter) feedChat(data string) ([]sse.Event, error) {
 	}
 	delta, _ := choice["delta"].(map[string]any)
 	var out []sse.Event
+	if reasoning := firstString(delta, "reasoning_content", "reasoning"); reasoning != "" {
+		evs, err := c.reasoningDelta(reasoning)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, evs...)
+	}
 	if content, ok := delta["content"].(string); ok && content != "" {
 		evs, err := c.textDelta(content)
 		if err != nil {
@@ -162,6 +186,10 @@ func (c *StreamConverter) feedResponses(eventName, data string) ([]sse.Event, er
 	case "response.output_text.delta":
 		if delta := stringValue(m["delta"]); delta != "" {
 			return c.textDelta(delta)
+		}
+	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
+		if delta := stringValue(m["delta"]); delta != "" {
+			return c.reasoningDelta(delta)
 		}
 	case "response.output_item.added":
 		item, _ := m["item"].(map[string]any)
@@ -251,6 +279,10 @@ func (c *StreamConverter) feedMessages(eventName, data string) ([]sse.Event, err
 		switch stringValue(delta["type"]) {
 		case "text_delta":
 			return c.textDelta(stringValue(delta["text"]))
+		case "thinking_delta":
+			if thinking := stringValue(delta["thinking"]); thinking != "" {
+				return c.reasoningDelta(thinking)
+			}
 		case "input_json_delta":
 			upstreamIdx := intValue(m["index"])
 			if idx, ok := c.toolKeys[fmt.Sprintf("block-%d", upstreamIdx)]; ok {
@@ -470,6 +502,12 @@ func (c *StreamConverter) absorbResponseObject(resp map[string]any) {
 			CompletionTokens: intValue(usage["output_tokens"]),
 			TotalTokens:      intValue(usage["total_tokens"]),
 		}
+		if details, ok := usage["output_tokens_details"].(map[string]any); ok {
+			c.usage.ReasoningTokens = intValue(details["reasoning_tokens"])
+		}
+		if details, ok := usage["input_tokens_details"].(map[string]any); ok {
+			c.usage.CacheReadTokens = intValue(details["cached_tokens"])
+		}
 	}
 	if status := stringValue(resp["status"]); status == "incomplete" {
 		c.finish = "length"
@@ -481,6 +519,12 @@ func (c *StreamConverter) hydrateFromResponseObject(resp map[string]any) {
 	for _, raw := range output {
 		item, _ := raw.(map[string]any)
 		switch stringValue(item["type"]) {
+		case "reasoning":
+			if c.reasoning.Len() == 0 {
+				if txt := responsesReasoningText(item); txt != "" {
+					c.reasoning.WriteString(txt)
+				}
+			}
 		case "message":
 			content, _ := item["content"].([]any)
 			for _, craw := range content {
@@ -518,12 +562,14 @@ func (c *StreamConverter) textDelta(s string) ([]sse.Event, error) {
 			return nil, err
 		}
 		if !c.textOpen {
-			if len(c.tools) > 0 {
-				out = append(out, c.closeLastBlock())
+			if c.thinkingOpen {
+				out = append(out, c.closeBlock(c.thinkingBlockIdx))
+				c.thinkingOpen = false
 			}
 			c.textOpen = true
 			c.textBlockIdx = c.nextBlock
 			c.nextBlock++
+			c.openBlocks[c.textBlockIdx] = true
 			out = append(out, eventJSON("content_block_start", map[string]any{
 				"type": "content_block_start", "index": c.textBlockIdx,
 				"content_block": map[string]any{"type": "text", "text": ""},
@@ -544,13 +590,13 @@ func (c *StreamConverter) textDelta(s string) ([]sse.Event, error) {
 			c.textPart = true
 			out = append(out, eventJSON("response.content_part.added", map[string]any{
 				"type": "response.content_part.added", "item_id": c.msgItemID,
-				"output_index": 0, "content_index": 0,
+				"output_index": c.responsesMessageOutputIndex(), "content_index": 0,
 				"part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}},
 			}))
 		}
 		out = append(out, eventJSON("response.output_text.delta", map[string]any{
 			"type": "response.output_text.delta", "item_id": c.msgItemID,
-			"output_index": 0, "content_index": 0, "delta": s,
+			"output_index": c.responsesMessageOutputIndex(), "content_index": 0, "delta": s,
 		}))
 		return out, nil
 	case APIInteractions:
@@ -605,13 +651,18 @@ func (c *StreamConverter) toolStart(idx int, id, name string) ([]sse.Event, erro
 		if err != nil {
 			return nil, err
 		}
+		if c.thinkingOpen {
+			out = append(out, c.closeBlock(c.thinkingBlockIdx))
+			c.thinkingOpen = false
+		}
 		if c.textOpen {
-			out = append(out, c.closeLastBlock())
+			out = append(out, c.closeBlock(c.textBlockIdx))
 			c.textOpen = false
 		}
 		blockIdx := c.nextBlock
 		c.nextBlock++
 		c.blockForTool[idx] = blockIdx
+		c.openBlocks[blockIdx] = true
 		out = append(out, eventJSON("content_block_start", map[string]any{
 			"type": "content_block_start", "index": blockIdx,
 			"content_block": map[string]any{
@@ -625,7 +676,7 @@ func (c *StreamConverter) toolStart(idx int, id, name string) ([]sse.Event, erro
 			return nil, err
 		}
 		out = append(out, c.closeResponseTextForTool()...)
-		outputIdx := 1 + idx
+		outputIdx := c.responsesToolOutputIndex(idx)
 		itemID := "fc_" + suffix(id)
 		out = append(out, eventJSON("response.output_item.added", map[string]any{
 			"type": "response.output_item.added", "output_index": outputIdx,
@@ -683,7 +734,7 @@ func (c *StreamConverter) toolArgs(idx int, args string) ([]sse.Event, error) {
 	case APIResponses:
 		return []sse.Event{eventJSON("response.function_call_arguments.delta", map[string]any{
 			"type": "response.function_call_arguments.delta", "item_id": "fc_" + suffix(t.ID),
-			"output_index": 1 + idx, "delta": args,
+			"output_index": c.responsesToolOutputIndex(idx), "delta": args,
 		})}, nil
 	case APIInteractions:
 		stepIdx, ok := c.interactStepForTool[idx]
@@ -745,7 +796,7 @@ func (c *StreamConverter) ensureResponseTextItem() []sse.Event {
 	}
 	c.textItemAdded = true
 	return []sse.Event{eventJSON("response.output_item.added", map[string]any{
-		"type": "response.output_item.added", "output_index": 0,
+		"type": "response.output_item.added", "output_index": c.responsesMessageOutputIndex(),
 		"item": map[string]any{
 			"id": c.msgItemID, "type": "message", "status": "in_progress",
 			"role": "assistant", "content": []any{},
@@ -760,16 +811,89 @@ func (c *StreamConverter) closeResponseTextForTool() []sse.Event {
 	c.textPart = false
 	return []sse.Event{eventJSON("response.output_text.done", map[string]any{
 		"type": "response.output_text.done", "item_id": c.msgItemID,
-		"output_index": 0, "content_index": 0, "text": c.text.String(),
+		"output_index": c.responsesMessageOutputIndex(), "content_index": 0, "text": c.text.String(),
 	})}
 }
 
-func (c *StreamConverter) closeLastBlock() sse.Event {
-	idx := c.nextBlock - 1
-	if c.textOpen {
-		idx = c.textBlockIdx
-	}
+func (c *StreamConverter) closeBlock(idx int) sse.Event {
+	delete(c.openBlocks, idx)
 	return eventJSON("content_block_stop", map[string]any{"type": "content_block_stop", "index": idx})
+}
+
+func (c *StreamConverter) responsesMessageOutputIndex() int {
+	if c.hasReasoning {
+		return 1
+	}
+	return 0
+}
+
+func (c *StreamConverter) responsesToolOutputIndex(idx int) int {
+	return c.responsesMessageOutputIndex() + 1 + idx
+}
+
+func (c *StreamConverter) openReasoningItem() []sse.Event {
+	return []sse.Event{
+		eventJSON("response.output_item.added", map[string]any{
+			"type": "response.output_item.added", "output_index": 0,
+			"item": map[string]any{
+				"id": c.reasoningItemID, "type": "reasoning", "status": "in_progress",
+				"content": []any{},
+			},
+		}),
+		eventJSON("response.content_part.added", map[string]any{
+			"type": "response.content_part.added", "item_id": c.reasoningItemID,
+			"output_index": 0, "content_index": 0,
+			"part": map[string]any{"type": "reasoning_text", "text": ""},
+		}),
+	}
+}
+
+func (c *StreamConverter) reasoningDelta(s string) ([]sse.Event, error) {
+	c.reasoning.WriteString(s)
+	c.reasoningEmitted = true
+	switch c.DownstreamAPISchema {
+	case APIChat:
+		return c.chatChunk(map[string]any{"role": "assistant", "reasoning_content": s}, nil)
+	case APIMessages:
+		out, err := c.ensureMessagesStart()
+		if err != nil {
+			return nil, err
+		}
+		if c.textOpen {
+			out = append(out, c.closeBlock(c.textBlockIdx))
+			c.textOpen = false
+		}
+		if !c.thinkingOpen {
+			c.thinkingOpen = true
+			c.thinkingBlockIdx = c.nextBlock
+			c.nextBlock++
+			c.openBlocks[c.thinkingBlockIdx] = true
+			out = append(out, eventJSON("content_block_start", map[string]any{
+				"type": "content_block_start", "index": c.thinkingBlockIdx,
+				"content_block": map[string]any{"type": "thinking", "thinking": ""},
+			}))
+		}
+		out = append(out, eventJSON("content_block_delta", map[string]any{
+			"type": "content_block_delta", "index": c.thinkingBlockIdx,
+			"delta": map[string]any{"type": "thinking_delta", "thinking": s},
+		}))
+		return out, nil
+	case APIResponses:
+		out, err := c.ensureResponsesStart()
+		if err != nil {
+			return nil, err
+		}
+		if !c.hasReasoning {
+			c.hasReasoning = true
+			out = append(out, c.openReasoningItem()...)
+		}
+		out = append(out, eventJSON("response.reasoning_text.delta", map[string]any{
+			"type": "response.reasoning_text.delta", "item_id": c.reasoningItemID,
+			"output_index": 0, "content_index": 0, "delta": s,
+		}))
+		return out, nil
+	}
+	return nil, nil
 }
 
 func (c *StreamConverter) finalize() ([]sse.Event, error) {
@@ -782,6 +906,13 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 	case APIChat:
 		if !c.started {
 			evs, err := c.chatChunk(map[string]any{"role": "assistant", "content": ""}, nil)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, evs...)
+		}
+		if !c.reasoningEmitted && c.reasoning.Len() > 0 {
+			evs, err := c.chatChunk(map[string]any{"role": "assistant", "reasoning_content": c.reasoning.String()}, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -807,6 +938,9 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 				"usage": map[string]any{
 					"prompt_tokens": c.usage.PromptTokens, "completion_tokens": c.usage.CompletionTokens,
 					"total_tokens": totalTokens(c.usage),
+					"completion_tokens_details": map[string]any{
+						"reasoning_tokens": c.usage.ReasoningTokens,
+					},
 				},
 			}))
 		}
@@ -822,13 +956,37 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 				"type": "content_block_start", "index": c.nextBlock,
 				"content_block": map[string]any{"type": "text", "text": ""},
 			}))
+			c.openBlocks[c.nextBlock] = true
 			c.nextBlock++
 		}
-		for i := 0; i < c.nextBlock; i++ {
-			out = append(out, eventJSON("content_block_stop", map[string]any{
-				"type": "content_block_stop", "index": i,
+		if !c.reasoningEmitted && c.reasoning.Len() > 0 {
+			if c.textOpen {
+				out = append(out, c.closeBlock(c.textBlockIdx))
+				c.textOpen = false
+			}
+			c.thinkingOpen = true
+			c.thinkingBlockIdx = c.nextBlock
+			c.nextBlock++
+			c.openBlocks[c.thinkingBlockIdx] = true
+			out = append(out, eventJSON("content_block_start", map[string]any{
+				"type": "content_block_start", "index": c.thinkingBlockIdx,
+				"content_block": map[string]any{"type": "thinking", "thinking": ""},
+			}))
+			out = append(out, eventJSON("content_block_delta", map[string]any{
+				"type": "content_block_delta", "index": c.thinkingBlockIdx,
+				"delta": map[string]any{"type": "thinking_delta", "thinking": c.reasoning.String()},
 			}))
 		}
+		idxs := make([]int, 0, len(c.openBlocks))
+		for idx := range c.openBlocks {
+			idxs = append(idxs, idx)
+		}
+		sort.Ints(idxs)
+		for _, idx := range idxs {
+			out = append(out, c.closeBlock(idx))
+		}
+		c.textOpen = false
+		c.thinkingOpen = false
 		stop := upstreamStopReason(finishReason(Response{FinishReason: c.finish, ToolCalls: c.toolCallsSlice()}))
 		out = append(out, eventJSON("message_delta", map[string]any{
 			"type":  "message_delta",
@@ -845,25 +1003,55 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 			out = append(out, evs...)
 		}
 		output := []map[string]any{}
+		if r := c.reasoning.String(); r != "" {
+			if !c.hasReasoning {
+				c.hasReasoning = true
+				out = append(out, c.openReasoningItem()...)
+				out = append(out, eventJSON("response.reasoning_text.delta", map[string]any{
+					"type": "response.reasoning_text.delta", "item_id": c.reasoningItemID,
+					"output_index": 0, "content_index": 0, "delta": r,
+				}))
+			}
+			out = append(out, eventJSON("response.reasoning_text.done", map[string]any{
+				"type": "response.reasoning_text.done", "item_id": c.reasoningItemID,
+				"output_index": 0, "content_index": 0, "text": r,
+			}))
+			out = append(out, eventJSON("response.content_part.done", map[string]any{
+				"type": "response.content_part.done", "item_id": c.reasoningItemID,
+				"output_index": 0, "content_index": 0,
+				"part": map[string]any{"type": "reasoning_text", "text": r},
+			}))
+			out = append(out, eventJSON("response.output_item.done", map[string]any{
+				"type": "response.output_item.done", "output_index": 0,
+				"item": map[string]any{
+					"id": c.reasoningItemID, "type": "reasoning", "status": "completed",
+					"content": []map[string]any{{"type": "reasoning_text", "text": r}},
+				},
+			}))
+			output = append(output, map[string]any{
+				"id": c.reasoningItemID, "type": "reasoning", "status": "completed",
+				"content": []map[string]any{{"type": "reasoning_text", "text": r}},
+			})
+		}
 		if c.text.Len() > 0 {
 			if !c.textPart {
 				out = append(out, eventJSON("response.content_part.added", map[string]any{
 					"type": "response.content_part.added", "item_id": c.msgItemID,
-					"output_index": 0, "content_index": 0,
+					"output_index": c.responsesMessageOutputIndex(), "content_index": 0,
 					"part": map[string]any{"type": "output_text", "text": "", "annotations": []any{}},
 				}))
 			}
 			out = append(out, eventJSON("response.output_text.done", map[string]any{
 				"type": "response.output_text.done", "item_id": c.msgItemID,
-				"output_index": 0, "content_index": 0, "text": c.text.String(),
+				"output_index": c.responsesMessageOutputIndex(), "content_index": 0, "text": c.text.String(),
 			}))
 			out = append(out, eventJSON("response.content_part.done", map[string]any{
 				"type": "response.content_part.done", "item_id": c.msgItemID,
-				"output_index": 0, "content_index": 0,
+				"output_index": c.responsesMessageOutputIndex(), "content_index": 0,
 				"part": map[string]any{"type": "output_text", "text": c.text.String(), "annotations": []any{}},
 			}))
 			out = append(out, eventJSON("response.output_item.done", map[string]any{
-				"type": "response.output_item.done", "output_index": 0,
+				"type": "response.output_item.done", "output_index": c.responsesMessageOutputIndex(),
 				"item": map[string]any{
 					"id": c.msgItemID, "type": "message", "status": "completed", "role": "assistant",
 					"content": []map[string]any{{"type": "output_text", "text": c.text.String(), "annotations": []any{}}},
@@ -879,7 +1067,7 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 		for i, t := range c.toolCallsSlice() {
 			itemID := "fc_" + suffix(t.ID)
 			out = append(out, eventJSON("response.output_item.done", map[string]any{
-				"type": "response.output_item.done", "output_index": 1 + i,
+				"type": "response.output_item.done", "output_index": c.responsesToolOutputIndex(i),
 				"item": map[string]any{
 					"id": itemID, "type": "function_call", "status": "completed",
 					"call_id": t.ID, "name": t.Name, "arguments": t.Arguments,
@@ -898,6 +1086,9 @@ func (c *StreamConverter) finalize() ([]sse.Event, error) {
 				"usage": map[string]any{
 					"input_tokens": c.usage.PromptTokens, "output_tokens": c.usage.CompletionTokens,
 					"total_tokens": totalTokens(c.usage),
+					"output_tokens_details": map[string]any{
+						"reasoning_tokens": c.usage.ReasoningTokens,
+					},
 				},
 			},
 		}))

@@ -86,6 +86,7 @@ func parseChatRequest(body []byte) (Request, error) {
 		msg := Message{
 			Role:       stringValue(cm["role"]),
 			Content:    cm["content"],
+			Reasoning:  firstString(cm, "reasoning_content", "reasoning"),
 			ToolCallID: stringValue(cm["tool_call_id"]),
 			Name:       stringValue(cm["name"]),
 		}
@@ -151,10 +152,28 @@ func parseResponsesRequest(body []byte) (Request, error) {
 			req.Messages = append(req.Messages, Message{Role: "user", Content: input})
 		}
 	case []any:
+		pendingReasoning := ""
+		attachReasoning := func(msg *Message) {
+			if pendingReasoning == "" {
+				return
+			}
+			if msg.Reasoning != "" {
+				msg.Reasoning += "\n"
+			}
+			msg.Reasoning += pendingReasoning
+			pendingReasoning = ""
+		}
 		for _, raw := range input {
 			item, _ := raw.(map[string]any)
 			typ := stringValue(item["type"])
 			switch typ {
+			case "reasoning":
+				if txt := responsesReasoningText(item); txt != "" {
+					if pendingReasoning != "" {
+						pendingReasoning += "\n"
+					}
+					pendingReasoning += txt
+				}
 			case "function_call_output":
 				req.Messages = append(req.Messages, Message{
 					Role:       "tool",
@@ -162,7 +181,7 @@ func parseResponsesRequest(body []byte) (Request, error) {
 					Content:    item["output"],
 				})
 			case "function_call":
-				req.Messages = append(req.Messages, Message{
+				msg := Message{
 					Role: "assistant",
 					ToolCalls: []ToolCall{{
 						ID:        stringValue(item["call_id"]),
@@ -170,21 +189,63 @@ func parseResponsesRequest(body []byte) (Request, error) {
 						Name:      stringValue(item["name"]),
 						Arguments: stringValue(item["arguments"]),
 					}},
-				})
+				}
+				attachReasoning(&msg)
+				req.Messages = append(req.Messages, msg)
 			default:
 				content := item["content"]
-				if typ == "message" {
-					req.Messages = append(req.Messages, Message{
-						Role:    stringValue(item["role"]),
-						Content: responsesInputContent(content),
-					})
-				} else if role := stringValue(item["role"]); role != "" {
-					req.Messages = append(req.Messages, Message{Role: role, Content: responsesInputContent(content)})
+				role := stringValue(item["role"])
+				if typ == "message" || role != "" {
+					msg := Message{Role: role, Content: responsesInputContent(content)}
+					if role == "assistant" {
+						attachReasoning(&msg)
+					}
+					req.Messages = append(req.Messages, msg)
 				}
+			}
+		}
+		if pendingReasoning != "" {
+			if n := len(req.Messages); n > 0 && req.Messages[n-1].Role == "assistant" {
+				attachReasoning(&req.Messages[n-1])
+			} else {
+				msg := Message{Role: "assistant"}
+				attachReasoning(&msg)
+				req.Messages = append(req.Messages, msg)
 			}
 		}
 	}
 	return req, nil
+}
+
+func responsesReasoningText(item map[string]any) string {
+	var b strings.Builder
+	appendText := func(v any, partType string) {
+		parts, _ := v.([]any)
+		for _, raw := range parts {
+			part, _ := raw.(map[string]any)
+			if partType != "" && stringValue(part["type"]) != partType {
+				continue
+			}
+			if txt := stringValue(part["text"]); txt != "" {
+				b.WriteString(txt)
+			}
+		}
+	}
+	if content, ok := item["content"].(string); ok && content != "" {
+		b.WriteString(content)
+	}
+	appendText(item["content"], "reasoning_text")
+	appendText(item["summary"], "summary_text")
+	return b.String()
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s := stringValue(m[k]); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 func responsesInputContent(content any) any {
@@ -256,6 +317,13 @@ func parseMessagesRequest(body []byte) (Request, error) {
 				switch stringValue(b["type"]) {
 				case "text":
 					text = append(text, stringValue(b["text"]))
+				case "thinking":
+					if th := stringValue(b["thinking"]); th != "" {
+						if msg.Reasoning != "" {
+							msg.Reasoning += "\n"
+						}
+						msg.Reasoning += th
+					}
 				case "tool_result":
 					msg.Role = "tool"
 					msg.ToolCallID = stringValue(b["tool_use_id"])
@@ -530,6 +598,9 @@ func buildChatRequest(req Request, upstreamModel string) map[string]any {
 		if m.Content != nil {
 			cm["content"] = m.Content
 		}
+		if m.Role == "assistant" && m.Reasoning != "" {
+			cm["reasoning_content"] = m.Reasoning
+		}
 		if m.Role == "tool" {
 			cm["tool_call_id"] = m.ToolCallID
 		}
@@ -598,6 +669,12 @@ func buildResponsesRequest(req Request, upstreamModel string) map[string]any {
 				"output": textContent(m.Content),
 			})
 		case "assistant":
+			if m.Reasoning != "" {
+				input = append(input, map[string]any{
+					"type":    "reasoning",
+					"content": []map[string]any{{"type": "reasoning_text", "text": m.Reasoning}},
+				})
+			}
 			if txt := textContent(m.Content); txt != "" {
 				input = append(input, map[string]any{
 					"type": "message", "role": "assistant",
@@ -683,6 +760,9 @@ func buildMessagesRequest(req Request, upstreamModel string) map[string]any {
 			})
 		case "assistant":
 			blocks := []map[string]any{}
+			if m.Reasoning != "" {
+				blocks = append(blocks, map[string]any{"type": "thinking", "thinking": m.Reasoning})
+			}
 			if txt := textContent(m.Content); txt != "" {
 				blocks = append(blocks, map[string]any{"type": "text", "text": txt})
 			}

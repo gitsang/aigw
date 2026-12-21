@@ -30,6 +30,7 @@ type ToolCall struct {
 type Message struct {
 	Role       string
 	Content    any
+	Reasoning  string
 	ToolCalls  []ToolCall
 	ToolCallID string
 	Name       string
@@ -58,6 +59,7 @@ type Usage struct {
 	TotalTokens      int     `json:"total_tokens"`
 	CacheReadTokens  int     `json:"cache_read_tokens"`
 	CacheWriteTokens int     `json:"cache_write_tokens"`
+	ReasoningTokens  int     `json:"reasoning_tokens"`
 	AudioSeconds     float64 `json:"audio_seconds"` // ASR
 	Characters       int64   `json:"characters"`    // TTS
 }
@@ -67,6 +69,7 @@ type Response struct {
 	Model        string
 	Created      int64
 	Content      string
+	Reasoning    string
 	ToolCalls    []ToolCall
 	FinishReason string
 	Usage        Usage
