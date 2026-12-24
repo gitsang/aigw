@@ -117,10 +117,27 @@ func (s *Server) requestLogger(next http.Handler) http.Handler {
 		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		next.ServeHTTP(ww, r)
 		if strings.HasPrefix(r.URL.Path, "/api/admin") || strings.HasPrefix(r.URL.Path, "/v1/") {
-			s.log.Info("http request", "method", r.Method, "path", r.URL.Path,
-				"status", ww.Status(), "duration", time.Since(start).String())
+			s.log.Info("http request",
+				"request_id", requestIDOf(ww, r),
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", ww.Status(),
+				"duration", time.Since(start).String(),
+				"bytes", ww.BytesWritten(),
+				"client_ip", r.RemoteAddr,
+				"user_agent", r.UserAgent(),
+			)
 		}
 	})
+}
+
+// requestIDOf prefers the gateway's X-Request-ID (the one stored in
+// request_logs) and falls back to chi's middleware id for non-gateway routes.
+func requestIDOf(w middleware.WrapResponseWriter, r *http.Request) string {
+	if id := w.Header().Get("X-Request-ID"); id != "" {
+		return id
+	}
+	return middleware.GetReqID(r.Context())
 }
 
 func (s *Server) cors(next http.Handler) http.Handler {

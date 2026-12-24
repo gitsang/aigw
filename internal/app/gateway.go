@@ -176,7 +176,7 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 					fmt.Sprintf("no routing rule or provider model matched %q", model))
 				return
 			}
-			a.log.Error("resolve routing", "error", err)
+			a.log.Error("resolve routing", "request_id", requestID, "api_schema", apiSchema, "model", model, "error", err)
 			writeGatewayError(w, apiSchema, http.StatusInternalServerError, "gateway_error", "failed to resolve routing")
 			return
 		}
@@ -272,6 +272,18 @@ func (a *App) Gateway(apiSchema string) http.HandlerFunc {
 					status = http.StatusBadGateway
 				}
 			}
+			a.log.Warn("gateway request failed",
+				"request_id", requestID,
+				"api_schema", apiSchema,
+				"model", model,
+				"routing", routing.Name,
+				"stream", stream,
+				"status", status,
+				"error", result.Err.Error(),
+				"attempt_count", len(result.Attempts),
+				"fallback_used", result.FallbackUsed,
+				"attempts", attemptLogs(result.Attempts),
+			)
 			writeGatewayError(w, apiSchema, status, "upstream_error", result.Err.Error())
 			return
 		}
@@ -360,6 +372,28 @@ func (a *App) streamTTSResponse(w http.ResponseWriter, body io.Reader, contentTy
 			return http.StatusBadGateway
 		}
 	}
+}
+
+// attemptLogs renders each routing attempt as a log-friendly value so a failed
+// request shows which providers were tried, with what status and why.
+func attemptLogs(attempts []router.AttemptLog) []map[string]any {
+	out := make([]map[string]any, 0, len(attempts))
+	for _, a := range attempts {
+		entry := map[string]any{
+			"attempt":    a.Attempt,
+			"target_id":  a.Target.ID,
+			"provider":   a.Target.ProviderName,
+			"model":      a.Target.UpstreamModel,
+			"fallback":   a.Fallback,
+			"status":     a.StatusCode,
+			"latency_ms": a.Latency.Milliseconds(),
+		}
+		if a.Error != "" {
+			entry["error"] = a.Error
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 func splitRequestedModel(requested string) (provider, model string) {
@@ -615,7 +649,7 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiSchema s
 	process := func(ev sse.Event) bool {
 		events, err := conv.Feed(ev)
 		if err != nil {
-			a.log.Warn("stream conversion failed", "error", err, "request_id", r.Header.Get("X-Request-ID"))
+			a.log.Warn("stream conversion failed", "error", err, "request_id", r.Header.Get("X-Request-ID"), "api_schema", apiSchema, "model", req.Model, "provider", state.target.ProviderName, "upstream_model", state.target.UpstreamModel)
 			writeStreamError(writer, apiSchema, err.Error())
 			flusher.Flush()
 			status = http.StatusBadGateway
@@ -638,7 +672,7 @@ func (a *App) streamResponse(w http.ResponseWriter, r *http.Request, apiSchema s
 			break
 		}
 		if err != nil {
-			a.log.Warn("read upstream stream", "error", err)
+			a.log.Warn("read upstream stream", "error", err, "request_id", r.Header.Get("X-Request-ID"), "api_schema", apiSchema, "model", req.Model, "provider", state.target.ProviderName, "upstream_model", state.target.UpstreamModel)
 			writeStreamError(writer, apiSchema, err.Error())
 			flusher.Flush()
 			status = http.StatusBadGateway
