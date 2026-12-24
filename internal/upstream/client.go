@@ -194,9 +194,16 @@ func (c *Client) doOnce(ctx context.Context, target store.RuntimeTarget, body []
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		// Read reqCtx.Err() before cancel(): calling cancel() first flips a
+		// non-expired context to context.Canceled and hides the real transport
+		// error (connection reset, TLS failure, EOF, ...).
+		ctxErr := reqCtx.Err()
 		cancel()
-		if reqCtx.Err() != nil {
-			return nil, false, reqCtx.Err()
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			return nil, false, fmt.Errorf("upstream timeout after %s: %w", timeout, ctxErr)
+		}
+		if ctxErr != nil {
+			return nil, false, ctxErr
 		}
 		return nil, isRetryableNetworkError(err), err
 	}
